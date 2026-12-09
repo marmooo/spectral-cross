@@ -1,0 +1,1036 @@
+<!DOCTYPE html>
+<html lang="zh">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Spectral Cross — 跟着节拍选方向</title>
+    <meta name="description" content="Spectral Cross 将音乐变成一条路线。在每个弯道选择方向，继续前进直到终点。">
+    <meta property="og:title" content="Spectral Cross">
+    <meta property="og:description" content="沿着音乐路线前进，在每个弯道选对方向，完成整段旅程。">
+    <meta property="og:type" content="website">
+    <meta name="twitter:card" content="summary_large_image">
+    <script>
+      (function() {
+        const saved = localStorage.getItem("darkMode");
+        const prefersDark = globalThis.matchMedia("(prefers-color-scheme: dark)").matches;
+        const theme = saved || (prefersDark ? "dark" : "light");
+        document.documentElement.setAttribute("data-bs-theme", theme);
+      })();
+    </script>
+    <!-- Global site tag (gtag.js) - Google Analytics -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-F2179JXDYY"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+      gtag('config', 'G-F2179JXDYY');
+    </script>
+    <link rel="icon" type="image/png" href="/spectral-cross/favicon/favicon.png">
+    <link rel="icon" type="image/svg+xml" href="/spectral-cross/favicon/favicon.svg">
+    <link rel="apple-touch-icon" sizes="180x180" href="/spectral-cross/favicon/apple-touch-icon.png">
+    <link rel="manifest" href="/spectral-cross/favicon/site.webmanifest">
+    <link rel="alternate" href="https://marmooo.github.io/spectral-cross/" hreflang="x-default">
+    <link rel="alternate" href="https://marmooo.github.io/spectral-cross/ja/" hreflang="ja">
+    <link rel="alternate" href="https://marmooo.github.io/spectral-cross/en/" hreflang="en">
+    <link class="drop-inline-css" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet" crossorigin="anonymous">
+    <link class="drop-inline-css" id="iosTouchGuardsStyle" rel="stylesheet" href="/spectral-cross/ios-touch-guards.css">
+    <style>
+      body { min-height: 100dvh; overflow: hidden; }
+      #screenStart .hero-bg { display:none; }
+      #btnRandomMidiStart { animation:none !important; }
+      #actionPreview { position:absolute; inset:0; z-index:0; overflow:hidden; pointer-events:none;
+        opacity:.34; -webkit-mask-image:linear-gradient(to bottom,transparent 0%,#000 14%,#000 82%,transparent 100%);
+        mask-image:linear-gradient(to bottom,transparent 0%,#000 14%,#000 82%,transparent 100%); }
+      #actionPreview svg { position:absolute; inset:0; width:100%; height:100%; filter:drop-shadow(0 0 9px #4df5ff); }
+      #actionPreview .road-halo, #actionPreview .road { fill:none; stroke-linecap:round; stroke-linejoin:round; }
+      #actionPreview .road-halo { stroke:#54f6ff; stroke-width:18;  }
+      #actionPreview .road { stroke:#70f5ff; stroke-width:3; }
+      #actionPreview .core { fill:#fff; stroke:#55f6ff; stroke-width:3; }
+      @media (prefers-reduced-motion: reduce) {
+        #actionPreview .road, #actionPreview .road-halo, #actionPreview .core {
+          animation:none; stroke-dasharray:none; stroke-dashoffset:0;
+        }
+        #actionPreview .road { opacity:.75; }
+        #actionPreview .road-halo { opacity:.12; }
+        #actionPreview .core { visibility:hidden; }
+      }
+      #gameLegend { max-width:44rem; margin:.6rem auto 0; line-height:1.65; }
+      #resultPathCanvas { display:block; width:min(100%,900px); height:auto; aspect-ratio:1200/630;
+        margin:0 auto .8rem; border:1px solid #54eaff44; border-radius:14px; background:#091426; }
+
+      #libraryColumns {
+        display: flex;
+        justify-content: flex-end;
+      }
+
+      .table-columns {
+        position: relative;
+      }
+      .table-columns summary {
+        cursor: pointer;
+        user-select: none;
+        list-style: none;
+        padding: 0.375rem 0.75rem;
+        border: 1px solid var(--bs-border-color);
+        border-radius: var(--bs-border-radius);
+        background: var(--bs-body-bg);
+      }
+      .table-columns summary::-webkit-details-marker {
+        display: none;
+      }
+      .table-columns summary::after {
+        content: " ▼";
+        font-size: 0.75em;
+      }
+      .table-columns[open]
+        summary::after {
+        content: " ▲";
+      }
+      .table-columns ul {
+        position: absolute;
+        top: calc(100% + 4px);
+        right: 0;
+        min-width: 180px;
+        margin: 0;
+        padding: 8px;
+        list-style: none;
+        border: 1px solid var(--bs-border-color);
+        border-radius: var(--bs-border-radius);
+        background: var(--bs-body-bg);
+        box-shadow: 0 4px 12px rgb(0 0 0 / 0.1);
+        z-index: 1000;
+      }
+      .table-columns li + li {
+        margin-top: 6px;
+      }
+      .table-columns-label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        cursor: pointer;
+      }
+
+      /* Navbar logo: colorful with the same palette as falling notes.
+         Outline so it stays readable regardless of background (same idea as top-screen title). */
+      .brand-logo {
+        background: linear-gradient(90deg,
+          #f76707 0%, #f06595 30%, #9775fa 55%, #22b8cf 78%, #51cf66 100%);
+        -webkit-background-clip: text; background-clip: text; color: transparent;
+        -webkit-text-stroke: 0.4px rgba(0, 0, 0, 0.15);
+      }
+      html[data-bs-theme="dark"] .brand-logo {
+        -webkit-text-stroke: 0.4px rgba(0, 0, 0, 0.35);
+        filter: drop-shadow(0 0 10px rgba(151, 117, 250, 0.2));
+      }
+      @supports not ((background-clip: text) or (-webkit-background-clip: text)) {
+        .brand-logo { color: var(--bs-warning); background: none; }
+      }
+
+      .gameLayer {
+        position: absolute; width: 100%; height: 100%;
+        pointer-events: none; touch-action: none;
+      }
+      #uiCanvas { pointer-events: auto; outline: none; }
+      #actionCanvas { z-index: 3; pointer-events: auto; touch-action: none; }
+      #canvasWrap.actionMode .gameLayer:not(#actionCanvas) { visibility: hidden; }
+
+      /* ===== HUD stack: pause button / track attribution / score =====
+         A single CSS Grid replaces the old absolute-position + JS height-sync
+         (--attr-h) approach. Grid's "auto" tracks size themselves to each
+         item's real rendered width/height, so pause and score never overlap
+         attribution regardless of font metrics (no rem guessing needed), and
+         no JS has to measure anything to keep them from colliding.
+         Wide screens: one row [pause | attribution (flexible) | score].
+         Narrow/short screens: attribution on its own full-width row above,
+         pause/score sharing the row below (media query only swaps the grid
+         template; no JS involved). */
+      #hudStack {
+        position: absolute;
+        top: var(--topbar-h, 48px);
+        left: 0.625rem;
+        right: 0.625rem;
+        z-index: 6;
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        grid-template-areas: "pause attr score";
+        align-items: start;
+        column-gap: 0.5rem;
+        pointer-events: none;
+      }
+      #hudStack > * { pointer-events: none; }
+      #btnPause { grid-area: pause; pointer-events: auto; }
+      #trackAttribution { grid-area: attr; }
+      #scoreDisplay { grid-area: score; }
+
+      #trackAttribution {
+        margin-top: 0.2rem;
+        padding: 0.2rem 0.45rem;
+        border-radius: 0.4rem;
+        text-align: center;
+        justify-self: center;
+        width: fit-content;
+        max-width: 100%;
+        min-width: 0; /* allow the grid item to shrink below content width for ellipsis */
+        background: color-mix(in srgb, var(--bs-body-bg) 38%, transparent);
+        backdrop-filter: blur(4px);
+        -webkit-backdrop-filter: blur(4px);
+        box-shadow: none;
+        line-height: 1.2;
+      }
+      #trackAttribution.hidden { display: none !important; }
+      #trackAttribution a {
+        pointer-events: auto;
+        color: inherit;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+      }
+      #trackAttrTitle {
+        font-weight: 700;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      #trackAttrMeta {
+        color: var(--bs-secondary-color);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      #trackAttrMeta .sep::before {
+        content: " · ";
+        opacity: 0.7;
+      }
+
+      /* Score HUD, formerly drawn on Canvas (ctx.fillText); now a DOM element so
+         the browser lays it out for real instead of us guessing its pixel width.
+         Same look as before: bold monospace, colored via --score-color (set from
+         JS to mirror rhythm-game.js's accentColor||uiColor), no glow (the canvas
+         version didn't glow the score either -- only combo does). */
+      #scoreDisplay {
+        margin-top: 0.2rem;
+        padding-right: 0.2rem;
+        font: bold 1.15rem/1.2 monospace;
+        color: var(--score-color, currentColor);
+        text-align: right;
+        white-space: nowrap;
+      }
+      #comboDisplay {
+        display: block;
+        font: 600 0.75rem/1.2 system-ui, sans-serif;
+        opacity: 0.88;
+      }
+      #scoreDisplay.hidden { display: none !important; }
+
+      /* Narrow / short: attribution full-width on its own row; pause/score below it */
+      @media (max-width: 576px), (max-height: 420px) {
+        #hudStack {
+          grid-template-columns: auto 1fr;
+          grid-template-rows: auto auto;
+          grid-template-areas:
+            "attr  attr"
+            "pause score";
+          row-gap: 0.3rem;
+        }
+        #trackAttribution {
+          padding: 0.15rem 0.4rem;
+          background: color-mix(in srgb, var(--bs-body-bg) 32%, transparent);
+        }
+      }
+
+      #canvasWrap {
+        position: relative; overflow: hidden;
+        background-color: var(--bs-body-bg);
+        /* Always full viewport width: cancel parent .container-fluid.px-2 left/right padding
+           (0.5rem). Height is fixed to full screen (see setWrapHeight()).
+           #topnav is position:fixed and floats above the canvas only; it no longer
+           consumes layout height, so canvasWrap does not need to subtract it
+           (to gain a bit more play area on short devices like iPhone SE landscape). */
+        margin-left: -0.5rem;
+        margin-right: -0.5rem;
+        width: calc(100% + 1rem);
+      }
+
+      /* ===== TOP BAR: transparent nav floating above the canvas =====
+         position:fixed takes it out of layout so canvasWrap stays full-screen.
+         Background is bg-transparent (HTML class); here we only handle
+         position/z-index and click-through (gaps pass through to canvas;
+         logo and buttons receive clicks). */
+      #topnav {
+        position: fixed; top: 0; left: 0; right: 0; z-index: 20;
+      }
+      .backgroundLayer {
+        position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+        object-fit: cover; object-position: center; pointer-events: none;
+      }
+
+      .overlay {
+        position: absolute; inset: 0;
+        display: flex; flex-direction: column;
+        align-items: center; justify-content: center;
+        /* High opacity and uniform full-screen so text stays readable
+           even when a background image/video is loaded (no center-only fade). */
+        background-color: rgba(var(--bs-body-bg-rgb), 0.8);
+        z-index: 10;
+      }
+      .overlay.hidden { display: none; }
+
+      /* ===== Start screen (top screen) hero effect =====
+         Preview the real game view (4 lanes, perspective, notes falling from above)
+         as the top-screen background so the player sees what is coming before reading.
+         Light mode: crisp high-contrast base styles (blur glow is almost invisible).
+         Dark mode (data-bs-theme="dark"): add glow effects on top. */
+      #screenStart { position: relative; isolation: isolate; }
+      #screenStart > .hero, #screenStart > footer { position:relative; z-index:1; }
+
+      /* Spectral Cross logo heading (h1). Same palette as navbar .brand-logo,
+         scaled up for the hero. */
+      .hero-logo {
+        margin: 0;
+        font-size: clamp(2rem, 7vw + 1rem, 4rem);
+        font-weight: 800; letter-spacing: -0.02em; line-height: 1.1;
+      }
+      @supports (background-clip: text) or (-webkit-background-clip: text) {
+        .hero-logo {
+          background: linear-gradient(90deg,
+            #f76707 0%, #f06595 30%, #9775fa 55%, #22b8cf 78%, #51cf66 100%);
+          -webkit-background-clip: text; background-clip: text; color: transparent;
+          -webkit-text-stroke: 0.6px rgba(0, 0, 0, 0.18);
+          filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.25));
+        }
+      }
+      @supports not ((background-clip: text) or (-webkit-background-clip: text)) {
+        .hero-logo { color: var(--bs-warning); }
+      }
+
+      @supports (background-clip: text) or (-webkit-background-clip: text) {
+        #screenStart .hero-title {
+          background: linear-gradient(120deg, #e8590c 0%, #f76707 45%, #d9480f 100%);
+          -webkit-background-clip: text; background-clip: text; color: transparent;
+          /* Thin stroke + short hard shadow so outline stays clear on any bg image/video. */
+          -webkit-text-stroke: 0.6px rgba(0, 0, 0, 0.18);
+          filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.25));
+        }
+      }
+
+      #startFeatureBadges .feature-chip {
+        display: inline-flex; align-items: center; gap: .4em;
+        padding: .4em .9em; border-radius: 999px;
+        font-size: .8rem; font-weight: 600;
+        color: var(--bs-body-color);
+        background: color-mix(in srgb, currentColor 5%, transparent);
+        border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+      }
+
+      #selectPanel {
+        position: relative;
+        background: color-mix(in srgb, var(--bs-body-bg) 92%, transparent);
+        border: 1px solid color-mix(in srgb, var(--bs-warning) 45%, transparent) !important;
+        border-radius: 1rem !important;
+        box-shadow: 0 12px 30px -14px rgba(0, 0, 0, 0.25);
+        transition: border-color 120ms ease, background-color 120ms ease,
+                    box-shadow 120ms ease;
+      }
+      #selectPanel.drag-active {
+        border-color: var(--bs-warning) !important;
+        background: color-mix(in srgb, var(--bs-warning) 8%, var(--bs-body-bg));
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--bs-warning) 18%, transparent);
+      }
+      #selectPanel.drag-active::after {
+        content: "Drop here";
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: inherit;
+        background: color-mix(in srgb, var(--bs-body-bg) 75%, transparent);
+        color: var(--bs-warning-text-emphasis);
+        font-weight: 600;
+        pointer-events: none;
+      }
+      /* Primary CTA on start screen: Random MIDI */
+      #btnRandomMidiStart {
+        background: linear-gradient(135deg, #f76707, #d9480f);
+        border: none; color: #fff;
+        box-shadow: 0 4px 14px -4px rgba(120, 53, 15, 0.55);
+        font-weight: 700;
+        padding: 0.55rem 1.35rem;
+      }
+      #btnRandomMidiStart:hover, #btnRandomMidiStart:focus {
+        background: linear-gradient(135deg, #fd7e14, #d9480f);
+        color: #fff;
+      }
+      #btnRandomMidiStart:disabled {
+        opacity: 0.75;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        #btnRandomMidiStart { animation: heroPulse 2.6s ease-in-out infinite; }
+      }
+      @keyframes heroPulse {
+        0%, 100% { box-shadow: 0 4px 14px -4px rgba(120, 53, 15, 0.55); }
+        50%      { box-shadow: 0 6px 20px 0px rgba(120, 53, 15, 0.7); }
+      }
+
+      /* ---- Dark mode: add glow / glass effects ---- */
+      html[data-bs-theme="dark"] .hero-logo {
+        -webkit-text-stroke: 0.6px rgba(0, 0, 0, 0.35);
+        filter: drop-shadow(0 2px 18px rgba(151, 117, 250, 0.25));
+      }
+      html[data-bs-theme="dark"] #screenStart .hero-title {
+        background: linear-gradient(120deg, #ffe066 0%, #ffb703 45%, #fb8500 100%);
+        -webkit-background-clip: text; background-clip: text;
+        -webkit-text-stroke: 0.6px rgba(0, 0, 0, 0.35);
+        filter: drop-shadow(0 2px 16px rgba(251, 133, 0, 0.25));
+      }
+      html[data-bs-theme="dark"] #selectPanel {
+        background: color-mix(in srgb, var(--bs-body-bg) 55%, transparent);
+        backdrop-filter: blur(10px);
+        box-shadow: 0 12px 40px -16px rgba(0, 0, 0, 0.45),
+                    0 0 0 1px color-mix(in srgb, var(--bs-warning) 8%, transparent) inset;
+      }
+      html[data-bs-theme="dark"] #btnRandomMidiStart {
+        background: linear-gradient(135deg, #ffb703, #fb8500);
+        box-shadow: 0 4px 18px -4px rgba(251, 133, 0, 0.65);
+        animation-name: heroPulseDark;
+      }
+      html[data-bs-theme="dark"] #btnRandomMidiStart:hover,
+      html[data-bs-theme="dark"] #btnRandomMidiStart:focus {
+        background: linear-gradient(135deg, #ffc93c, #fb8500);
+        color: #fff;
+      }
+      @keyframes heroPulseDark {
+        0%, 100% { box-shadow: 0 4px 18px -4px rgba(251, 133, 0, 0.65); }
+        50%      { box-shadow: 0 6px 26px 2px rgba(251, 133, 0, 0.85); }
+      }
+
+      .lane-key-chip {
+        display: inline-block; width: auto; min-width: 3.5em; height: 2.2em;
+        padding: 0 0.35em;
+        line-height: 2.2em; text-align: center; border-radius: 6px;
+        font-family: monospace; font-weight: bold; font-size: 1.05em;
+        border: 1px solid transparent;
+        margin: 2px;
+        /* --lane-color is set per lane by JS (renderKeyHints).
+           color / background mix currentColor (auto light/dark) with lane color
+           via color-mix so contrast stays consistent in both themes. */
+        --lane-color: currentColor;
+        background: color-mix(in srgb, var(--lane-color) 20%, transparent);
+        border-color: var(--lane-color);
+        color: color-mix(in srgb, var(--lane-color) 65%, currentColor 35%);
+      }
+
+      .grade-badge { font-size: 3.5rem; font-weight: 900; line-height: 1; }
+      .grade-S { color: #ffe066; text-shadow: 0 0 20px #ffe066; }
+      .grade-A { color: #66ffcc; text-shadow: 0 0 20px #66ffcc; }
+      .grade-B { color: #66ccff; text-shadow: 0 0 20px #66ccff; }
+      .grade-C { color: #ff9966; text-shadow: 0 0 20px #ff9966; }
+      .grade-D { color: #ff6666; text-shadow: 0 0 20px #ff6666; }
+
+      /* Generic hide class (used for MIDI player / audio transport switching) */
+      .hidden { display: none !important; }
+
+      /* Audio-mode hint (readyHintAudio): switchMode() sets html[data-mode];
+         show only when in audio mode. */
+      [data-hint-mode] { display: none; }
+      html[data-mode="audio"] [data-hint-mode="audio"] {
+        display: block;
+      }
+
+      .lane-color-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+      .lane-color-grid label {
+        display: flex; flex-direction: column; align-items: center; gap: 2px; width: 40px;
+      }
+      .lane-color-grid input[type=color] {
+        width: 100%; height: 32px; padding: 2px; border-radius: 4px; cursor: pointer;
+      }
+
+      .lane-key-input { width: 2.4em; height: 2.4em; padding: 0; font-size: 1.1em; }
+
+      .lane-input-wrap {
+        display: flex; flex-direction: column; align-items: center; gap: 0.25rem;
+      }
+
+      #resultTable td { padding: 2px 14px; }
+      #resultTable .label { color: var(--bs-secondary-color); }
+
+      audio#player { width: 100%; height: 36px; }
+      #analyzingProgressWrap { width: 240px; }
+    </style>
+
+    <!-- Styles dedicated to the top-screen “falling notes” effect.
+         Same perspective as the real game: trapezoid grows larger toward the front.
+         Colors/opacity are light-mode base; dark mode (data-bs-theme="dark") adds stronger glow. -->
+    <style id="heroFallingNotesStyle">
+      .hero-bg {
+        position: absolute; inset: 0; z-index: -1;
+        overflow: hidden; pointer-events: none;
+        /* Avoid a hard band mid-screen: no center mask; keep overall thin uniform opacity.
+           Soft fade only at top and bottom edges. */
+        -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 8%, black 92%, transparent 100%);
+        mask-image: linear-gradient(to bottom, transparent 0%, black 8%, black 92%, transparent 100%);
+      }
+      .hero-lanes {
+        position: absolute; left: 50%; bottom: -6%;
+        width: 100%; height: 150%;
+        transform: translateX(-50%) perspective(1800px) rotateX(50deg);
+        transform-origin: bottom center;
+        display: flex; gap: 3px;
+      }
+      .hero-lane {
+        flex: 1; position: relative;
+        border-left: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+        container-type: size;
+      }
+      .hero-lane:last-child { border-right: 1px solid color-mix(in srgb, currentColor 10%, transparent); }
+
+      /* Note body: just a rectangle of constant size moving top: -70% → 112% at fixed speed
+         (same as the real game: shared speed, no overtaking).
+         Looking smaller farther / larger nearer is purely from the parent .hero-lanes
+         perspective(1800px) rotateX(50deg) plane transform — not per-note scale or clip-path.
+         perspective was originally 500px, which put the vanishing point well below the top
+         of the screen so notes never appeared to emerge from the very top no matter how far
+         top was extended. Widening to 1800px pushes the vanishing point off the top of the
+         screen so top: -70% can be used as “appear near the top edge”
+         (rotateX was strengthened from 42° to 50° to restore trapezoid narrowing after
+         the vanishing point was pushed up; perspective also went 1400→1800px for headroom
+         on tall screens so the vanishing point stays off-screen).
+         --note-h (subtle length variation of tap notes) and --note-color are set per note
+         in HTML; CSS only consumes them. We do not vary trapezoid angle per lane
+         (overkill for a background effect). */
+      .hero-note {
+        position: absolute; top: -70%;
+        left: var(--note-l, 17%); right: var(--note-r, 17%);
+        height: var(--note-h, 11px);
+        border-radius: 1px;
+        background: color-mix(in srgb, var(--note-color, #f76707) 28%, transparent);
+        transform: translateY(0);
+      }
+      .hero-judgeline {
+        position: absolute; left: 6%; right: 6%; bottom: 21%; height: 2px;
+        background: linear-gradient(90deg, transparent, color-mix(in srgb, #f76707 35%, transparent) 50%, transparent);
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .hero-note {
+          animation-name: heroFall;
+          animation-duration: 10s; /* shared by all notes = constant speed (slow fall) */
+          animation-timing-function: linear;
+          animation-iteration-count: infinite;
+        }
+        html.hero-anim-off .hero-note { animation: none !important; }
+      }
+      @keyframes heroFall {
+        from { transform: translateY(0); }
+        to   { transform: translateY(182cqh); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .hero-note { top: 45%; animation: none; transform: none; }
+      }
+
+      /* ---- Dark mode: mild glow (always behind text, so keep it moderate) ---- */
+      html[data-bs-theme="dark"] .hero-note {
+        background: color-mix(in srgb, var(--note-color, #fb8500) 25%, transparent);
+        box-shadow: 0 0 8px color-mix(in srgb, var(--note-color, #fb8500) 30%, transparent);
+      }
+      html[data-bs-theme="dark"] .hero-judgeline {
+        background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--bs-warning) 55%, transparent) 50%, transparent);
+      }
+    </style>
+    <script data-ad-client="ca-pub-6459713332128733" async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"></script>
+  </head>
+  <body>
+
+    <!-- TOP BAR -->
+    <nav id="topnav" class="navbar navbar-expand bg-transparent">
+      <div class="container-fluid px-3 gap-2">
+        <a class="navbar-brand mb-0 fw-bold brand-logo" href="/spectral-cross/">
+          <img alt="" src="/spectral-cross/favicon/favicon.svg" width="32" height="32">
+          Spectral Cross
+        </a>
+        <div class="d-flex gap-1 ms-auto align-items-center">
+          <select title="language" id="lang" class="form-select form-select-sm">
+            <option value="ja">日本語</option>
+            <option value="en">English</option>
+            <option value="zh" selected>中文</option>
+          </select>
+          <button title="设置" id="btnSettings"    class="fs-4 btn p-0">⚙</button>
+          <button title="切换深色模式" id="toggleDarkMode" class="fs-4 btn p-0">🌓</button>
+        </div>
+      </div>
+    </nav>
+
+    <div class="container-fluid px-2">
+
+      <!-- Native <audio> for playback. GUI is hidden; used only as the internal playback engine
+           (controls are the large center button, top-left pause button, and Space key). -->
+      <audio id="player" preload="auto" hidden></audio>
+
+      <!-- Game canvas -->
+      <div id="canvasWrap">
+        <img id="backgroundImage" class="backgroundLayer" hidden>
+        <video id="backgroundVideo" class="backgroundLayer" hidden loop muted autoplay playsinline></video>
+        <canvas id="noteCanvas"     class="gameLayer"></canvas>
+        <canvas id="particleCanvas" class="gameLayer"></canvas>
+        <canvas id="uiCanvas"       class="gameLayer"></canvas>
+        <canvas id="actionCanvas"  class="gameLayer" aria-label="Spectral Cross。在圆点标记的弯道处，使用方向键、WASD或点击屏幕方向按钮。"></canvas>
+
+        <!-- HUD stack: pause button, track attribution, score. Laid out together as a
+             CSS Grid (see #hudStack) so they never overlap and the narrow/wide reflow
+             is pure CSS -- no JS height sync needed. -->
+        <div id="hudStack">
+          <!-- Pause button. Both MIDI and audio modes call togglePause() from this
+               button (MIDI mode uses midy.pause()/resume() internally).
+               SVG instead of emoji (⏸/▶) to avoid font/OS overflow or clipping on the
+               round button; fixed-size SVG. Actual swap is done by ICON_PAUSE / ICON_PLAY
+               via innerHTML in game.js. -->
+          <button id="btnPause" type="button" title="Pause / resume (Escape)"
+                  class="btn btn-sm btn-secondary rounded-circle hidden
+                         d-flex align-items-center justify-content-center"
+                  style="width:2.4rem; height:2.4rem; padding:0;">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"
+                 viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true">
+              <path d="M555-200v-560h175v560H555Zm-325 0v-560h175v560H230Z"></path>
+            </svg>
+          </button>
+
+          <!-- Track attribution for MIDI library works (title / composer / site / license) -->
+          <div id="trackAttribution" class="small hidden" aria-live="polite">
+            <div id="trackAttrTitle"></div>
+            <div id="trackAttrMeta"></div>
+          </div>
+
+          <!-- Score HUD. Formerly drawn on the Canvas top-right corner
+               (rhythm-game.js #drawHUD); moved to DOM so the grid can size around
+               its real rendered width instead of us hard-coding an inset. Text is
+               kept in sync with lastResult.score from game.js's rAF loop. -->
+          <div id="scoreDisplay" class="hidden" aria-hidden="true">
+            <span id="scoreValue">0000000</span>
+            <span id="comboDisplay">连击 0</span>
+          </div>
+        </div>
+
+        <!-- Pause overlay (shown/hidden from btnPause only while playing) -->
+        <div id="pauseOverlay" class="hidden"
+             style="position:absolute; inset:0; z-index:4; display:flex;
+                    align-items:center; justify-content:center;
+                    background:rgba(0,0,0,0.45); pointer-events:none;">
+          <div class="fs-2 fw-bold text-white">已暂停</div>
+        </div>
+
+        <!-- Start screen (title/description always fixed; no mode-based switching) -->
+        <div id="screenStart" class="overlay pt-5">
+          <div class="hero-bg" aria-hidden="true">
+            <div class="hero-lanes">
+              <div class="hero-lane">
+                <span class="hero-note" style="--note-h:14px; --note-color:#f76707; animation-delay:-0.3s;"></span>
+                <span class="hero-note" style="--note-h:16px; --note-color:#22b8cf; animation-delay:-2.9s;"></span>
+                <span class="hero-note" style="--note-h:19px; --note-color:#f06595; animation-delay:-6.1s;"></span>
+              </div>
+              <div class="hero-lane">
+                <span class="hero-note" style="--note-h:12px; --note-color:#9775fa; animation-delay:-1.1s;"></span>
+                <span class="hero-note" style="--note-h:27px; --note-color:#f76707; animation-delay:-3.9s;"></span>
+                <span class="hero-note" style="--note-h:21px; --note-color:#51cf66; animation-delay:-7.3s;"></span>
+              </div>
+              <div class="hero-lane">
+                <span class="hero-note" style="--note-h:24px; --note-color:#f06595; animation-delay:-1.6s;"></span>
+                <span class="hero-note" style="--note-h:15px; --note-color:#22b8cf; animation-delay:-4.4s;"></span>
+                <span class="hero-note" style="--note-h:22px; --note-color:#f76707; animation-delay:-8.2s;"></span>
+              </div>
+              <div class="hero-lane">
+                <span class="hero-note" style="--note-h:18px; --note-color:#51cf66; animation-delay:-2.5s;"></span>
+                <span class="hero-note" style="--note-h:13px; --note-color:#9775fa; animation-delay:-5.6s;"></span>
+                <span class="hero-note" style="--note-h:12px; --note-color:#f76707; animation-delay:-9.4s;"></span>
+              </div>
+            </div>
+            <div class="hero-judgeline"></div>
+          </div>
+
+          <div id="actionPreview" aria-hidden="true">
+            <svg viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
+              <path class="road-halo" stroke-dasharray=".48 1" stroke-dashoffset=".36" opacity=".12" pathLength="1" d="M-700 700 L-100 700 L180 674 L250 668 L260 580 L270 420 L340 404 L550 385 L620 380 L610 300 L600 160 L680 145 L850 125 L930 110 L950 190 L970 360 L1040 375 L1250 395 L1450 420"><animate attributeName="stroke-dashoffset" begin="0s" dur="13s" repeatCount="indefinite" calcMode="linear" values=".36;.36;.36;-.64;-.64;-.64" keyTimes="0;.05;.1;.76;.98;1"/></path>
+              <path id="previewRoute" class="road" stroke-dasharray=".48 1" stroke-dashoffset=".36" opacity=".9" pathLength="1" d="M-700 700 L-100 700 L180 674 L250 668 L260 580 L270 420 L340 404 L550 385 L620 380 L610 300 L600 160 L680 145 L850 125 L930 110 L950 190 L970 360 L1040 375 L1250 395 L1450 420"><animate attributeName="stroke-dashoffset" begin="0s" dur="13s" repeatCount="indefinite" calcMode="linear" values=".36;.36;.36;-.64;-.64;-.64" keyTimes="0;.05;.1;.76;.98;1"/></path>
+              <circle class="core" cx="0" cy="0" r="8" opacity="0">
+                <animateMotion begin="0s" dur="13s" repeatCount="indefinite" calcMode="linear"
+                               keyPoints="0;0;0;1;1;1" keyTimes="0;.05;.1;.76;.98;1">
+                  <mpath href="#previewRoute"/>
+                </animateMotion>
+                <animate attributeName="opacity" begin="0s" dur="13s" repeatCount="indefinite"
+                         values="0;0;1;1;.45;0;0" keyTimes="0;.05;.1;.76;.89;.98;1"/>
+              </circle>
+              <circle cx="610" cy="300" r="5" fill="#fff" opacity=".8"/>
+              <circle cx="970" cy="360" r="5" fill="#fff" opacity=".65"/>
+            </svg>
+          </div>
+
+          <div class="hero text-center px-2">
+            <div class="d-none d-md-block">
+              <h1 class="hero-logo mb-2">Spectral Cross</h1>
+              <h2 id="startTitleInitial" class="hero-title mb-3">跟着节拍选方向</h2>
+            </div>
+            <div>
+              <p id="startHintInitial1" class="text-muted small mb-1">音乐会变成一条提前数秒绘制的连续路线</p>
+              <p id="startHintInitial2" class="text-muted small">圆点标记弯道。观察路线的走向并选择方向。</p>
+              <div id="gameLegend" class="small text-muted">
+                <div>使用 ↑ ↓ ← → 或 W A S D，也可以点击屏幕下方对应的方向按钮。</div>
+                <div>失误路段会变成红色。最后，看看你引领旋律走过的轨迹。</div>
+              </div>
+            </div>
+            <div class="d-none d-md-block">
+              <div id="startFeatureBadges" class="d-flex flex-wrap gap-2 justify-content-center my-2">
+                <span class="feature-chip">🎯 任意歌曲，自动生成谱面</span>
+                <span class="feature-chip">🎹 支持 MIDI / SF2 / SF3</span>
+                <span class="feature-chip">💻 无需安装</span>
+              </div>
+            </div>
+                        <!-- Primary: random MIDI for instant play. Secondary: file / library pickers. -->
+            <div id="selectPanel" class="card border-secondary-subtle mt-3 mx-auto"
+                 style="max-width: 34rem;">
+              <div class="card-body py-3 px-3 d-flex flex-column gap-2 align-items-center">
+                <button id="btnRandomMidiStart" type="button"
+                        class="btn btn-primary rounded-pill">
+                  🎲 随机 MIDI
+                </button>
+                <p class="small text-muted mb-0 text-center">
+                  随机选择超过 1 分钟的曲目并立即开始
+                </p>
+                <div class="d-flex flex-wrap gap-2 align-items-center justify-content-center mt-1">
+                  <button id="selectFile" class="btn btn-outline-secondary rounded-pill btn-sm">选择文件</button>
+                  <input id="inputFile" type="file" accept=".mid,.midi,.sf2,.sf3,audio/*" hidden>
+                  <button id="openLibrary" class="btn btn-outline-info rounded-pill btn-sm"
+                          data-bs-toggle="modal" data-bs-target="#screenLibrary">🎼 MIDI 曲库</button>
+                  <button id="openSoundFontLibrary" class="btn btn-outline-success rounded-pill btn-sm"
+                          data-bs-toggle="modal" data-bs-target="#soundFontLibraryModal">🎺 SoundFont</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="keyHintStart" class="d-flex gap-1 mt-3 flex-wrap justify-content-center"></div>
+          </div>
+
+          <footer class="pt-md-5 alert text-center">
+            <div class="pt-3">
+              <a class="px-1" href="/spectral-cross/">首页</a>
+              <a class="px-1" href="/spectral-cross/terms/">使用条款</a>
+              <a class="px-1" href="https://github.com/marmooo/tip-tap-notes">联系</a>
+            </div>
+            <div class="text-muted">&copy; <a href="https://github.com/marmooo">marmooo</a>
+            </div>
+          </footer>
+        </div>
+
+        <!-- Ready screen -->
+        <div id="screenReady" class="overlay hidden">
+          <div id="playLengthToggle" class="btn-group mb-3" role="group" aria-label="Play length">
+            <input type="radio" class="btn-check" name="playLength" id="playLengthShort"
+                   data-length="short" autocomplete="off" checked>
+            <label class="btn btn-outline-primary" for="playLengthShort">短程<br>(2:00)</label>
+
+            <input type="radio" class="btn-check" name="playLength" id="playLengthOriginal"
+                   data-length="original" autocomplete="off">
+            <label class="btn btn-outline-primary" for="playLengthOriginal">完整曲目</label>
+          </div>
+          <button id="btnBigStart" type="button"
+                  class="btn btn-primary rounded-circle fw-bold d-flex flex-column
+                         align-items-center justify-content-center mb-3"
+                  style="width:8rem;height:8rem;font-size:1.1rem;">
+            <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"
+                 viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true">
+              <path d="M320-203v-560l440 280-440 280Z"></path>
+            </svg>
+            开始
+          </button>
+          <p id="readyHintAudio" class="text-muted small mb-1" data-hint-mode="audio">开始后将自动生成谱面</p>
+          <div class="d-flex gap-1 flex-wrap justify-content-center mb-1">
+            <span id="keyHintReady" class="d-inline-flex gap-1 flex-wrap justify-content-center"></span>
+          </div>
+          <p class="small text-muted mb-3">在圆点处根据路线弯曲方向输入：方向键 / WASD，或点击屏幕下方的方向按钮。</p>
+          <p class="small text-muted mb-1">难度：<strong id="diffLabel" class="text-warning-emphasis">—</strong>
+            　转弯数：<span id="noteCountLabel">—</span></p>
+          <button id="btnChangeFileReady" type="button"
+                  class="btn btn-sm btn-link text-muted mt-1">📂 返回开始画面</button>
+        </div>
+
+        <!-- Analyzing screen (audio mode only) -->
+        <div id="screenAnalyzing" class="overlay hidden">
+          <h2 class="fw-bold mb-3 text-warning-emphasis">🔍 正在生成谱面…</h2>
+          <div id="analyzingProgressWrap" class="progress" style="height:8px;">
+            <div class="progress-bar bg-warning" id="analyzingProgressBar" style="width:0%"></div>
+          </div>
+          <p id="analyzingStage" class="small text-muted mt-2"></p>
+        </div>
+
+        <!-- Result screen -->
+        <div class="modal" id="screenResult" tabindex="-1" aria-labelledby="screenResultLabel" aria-hidden="true">
+          <div class="modal-dialog modal-lg modal-dialog-scrollable modal-dialog-centered">
+            <div class="modal-content text-center">
+              <div class="modal-header justify-content-center border-0 pb-0">
+                <div>
+                  <div id="resultGrade" class="grade-badge mb-1"></div>
+                  <h3 class="fw-bold mb-0 text-warning-emphasis" id="screenResultLabel">结算</h3>
+                </div>
+              </div>
+              <div class="modal-body pt-2">
+                <canvas id="resultPathCanvas" width="1200" height="630" aria-label="你引领旋律走过的轨迹，失误路段以红色标记"></canvas>
+                <div class="d-flex gap-2 justify-content-center mb-3">
+                  <button id="btnShareScore" type="button" class="btn btn-sm btn-outline-primary rounded-pill" aria-label="在 X 分享成绩"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" class="me-1 align-text-bottom"><path fill="currentColor" d="M18.9 2H22l-6.8 7.8L23.2 22h-6.3L12 14.6 5.5 22H2.3l7.3-8.4L1.8 2h6.5l4.5 6.8L18.9 2Zm-1.1 18h1.7L7.3 3.9H5.5L17.8 20Z"/></svg>分享到 X</button>
+                  <button id="btnSaveScore" type="button" class="btn btn-sm btn-outline-secondary rounded-pill"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" class="me-1 align-text-bottom"><path fill="currentColor" d="M11 3h2v10.17l3.59-3.58L18 11l-6 6-6-6 1.41-1.41L11 13.17V3ZM5 19h14v2H5z"/></svg>保存 PNG</button>
+                </div>
+                <table id="resultTable" class="mx-auto mb-0 small">
+                  <tr><td class="label">路线得分</td> <td id="rScore" class="text-end fw-bold"></td></tr>
+                  <tr><td class="label">时机准确度</td> <td id="rAccuracy" class="text-end"></td></tr>
+                  <tr><td class="label">完美</td><td id="rPerfect" class="text-end"></td></tr>
+                  <tr><td class="label">优秀</td><td id="rGreat" class="text-end"></td></tr>
+                  <tr><td class="label">良好</td><td id="rGood" class="text-end"></td></tr>
+                  <tr><td class="label">最佳连击</td><td id="rCombo" class="text-end"></td></tr>
+                  <tr><td class="label">失误</td><td id="rMiss" class="text-end text-danger-emphasis"></td></tr>
+                  <tr><td class="label">难度</td><td id="rDifficulty" class="text-end"></td></tr>
+                  <tr><td class="label">转弯数</td><td id="rLanes" class="text-end"></td></tr>
+                  <tr><td class="label">绘线速度</td><td id="rPathSpeed" class="text-end"></td></tr>
+                </table>
+              </div>
+              <div class="modal-footer flex-column border-0 pt-0">
+                <div class="d-flex gap-1 justify-content-center">
+                  <div class="w-50">
+                    <button id="btnBigReplay" type="button"
+                            class="btn btn-primary rounded-pill fw-bold w-100">
+                      ▶ 再玩一次
+                    </button>
+                    <p class="small text-muted mt-1 mb-0 d-none d-md-block">
+                      也可以按空格键重新开始
+                    </p>
+                  </div>
+                  <div class="w-50">
+                    <button id="btnRandomMidi" type="button"
+                            class="btn btn-outline-info rounded-pill fw-bold w-100">
+                      🎲 随机 MIDI
+                    </button>
+                    <p class="small text-muted mt-1 mb-0 d-none d-md-block">
+                      从 MIDI 音乐库中随机选择一首超过 1 分钟的曲目
+                    </p>
+                  </div>
+                </div>
+                <button id="btnChangeFileResult" type="button"
+                  class="btn btn-sm btn-link text-muted">📂 返回开始画面</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Settings -->
+        <div class="modal" id="screenSettings" tabindex="-1"
+                                               aria-labelledby="screenSettingsLabel" aria-hidden="true">
+          <div class="modal-dialog modal-dialog-scrollable">
+            <div class="modal-content" id="settingsPanel">
+
+              <div class="modal-header">
+                <h5 class="modal-title fw-bold text-warning-emphasis" id="screenSettingsLabel">⚙ 设置</h5>
+                <button type="button" class="btn-close" id="btnCloseSettings"
+                                                        data-bs-dismiss="modal" aria-label="关闭"></button>
+              </div>
+
+              <div class="modal-body" id="settingsBody">
+
+                <div class="mb-3">
+                  <label class="form-label" for="difficulty">难度</label>
+                  <select class="form-select form-select-sm" id="difficulty">
+                    <option value="EASY">EASY · 转弯较少</option>
+                    <option value="BASIC">BASIC · 轻松</option>
+                    <option value="NORMAL">NORMAL · 标准</option>
+                    <option value="HARD">HARD · 转弯较多</option>
+                    <option value="EXPERT">EXPERT · 转弯最多</option>
+                  </select>
+                  <div class="small text-muted mt-1">难度越高，路线中保留的检测音符越多。</div>
+                </div>
+
+                <div class="mb-3">
+                  <label class="form-label d-flex justify-content-between">绘线路径速度 <span id="pathSpeedVal">1.0×</span></label>
+                  <input type="range" class="form-range" id="pathSpeed" min="0.5" max="5" step="0.1" value="1">
+                </div>
+
+                <div class="mb-3">
+                  <label class="form-label d-flex justify-content-between">画布分辨率（最大 DPR） <span id="maxPixelRatioVal">1</span></label>
+                  <input type="range" class="form-range" id="maxPixelRatio" min="1" max="3" step="0.5" value="1">
+                  <div class="small text-muted mt-1">限制画布相对于设备像素比的分辨率。较低值可减少内存占用，较高值在高 DPI 屏幕上更清晰。</div>
+                </div>
+                <div class="mb-3">
+                  <label class="form-label d-flex justify-content-between">MIDI 缓存级别 <span id="cacheModeVal">3 (chunk)</span></label>
+                  <input type="range" class="form-range" id="cacheMode" min="0" max="4" step="1" value="3">
+                  <div class="small text-muted mt-1">
+                    级别越高，对复杂 MIDI 的缓存越积极（内存占用可能增加）。
+                  </div>
+                </div>
+
+                <div class="mb-3">
+                  <label class="form-label d-flex justify-content-between align-items-center">
+                    完美路线颜色
+                    <input type="color" id="perfectPathColor" class="form-control form-control-color" value="#4dabf7">
+                  </label>
+                  <label class="form-label d-flex justify-content-between align-items-center">
+                    优秀路线颜色
+                    <input type="color" id="greatPathColor" class="form-control form-control-color" value="#51cf66">
+                  </label>
+                  <label class="form-label d-flex justify-content-between align-items-center">
+                    良好路线颜色
+                    <input type="color" id="goodPathColor" class="form-control form-control-color" value="#ffd43b">
+                  </label>
+                  <label class="form-label d-flex justify-content-between align-items-center mb-0">
+                    失误路线颜色
+                    <input type="color" id="missPathColor" class="form-control form-control-color" value="#ff536b">
+                  </label>
+                </div>
+
+                <div class="mb-3">
+                  <label class="form-label">背景</label>
+                  <select class="form-select form-select-sm mb-2" id="backgroundPreset">
+                    <option value="">无</option>
+                    <option value="/spectral-cross/data/nasa-blue-marble.webp">图片 1：NASA 蓝色弹珠</option>
+                    <option value="/spectral-cross/data/nasa-galaxy.webp" selected>图片 2：NASA 银河</option>
+                    <option value="/spectral-cross/data/nasa-drift-ice.webp">图片 3：NASA 漂流冰</option>
+                    <option value="/spectral-cross/data/japan-river.webp">图片 4：日本河流</option>
+                    <option value="/spectral-cross/data/japan-lake.webp">图片 5：日本湖泊</option>
+                    <option value="/spectral-cross/data/japan-sky.webp">图片 6：日本天空</option>
+                    <option value="/spectral-cross/data/japan-mountain.webp">图片 7：日本山脉</option>
+                    <option value="/spectral-cross/data/japan-pagoda.webp">图片 8：日本宝塔</option>
+                    <option value="/spectral-cross/data/japan-cave.webp">图片 9：日本洞穴</option>
+                    <option value="/spectral-cross/data/japan-shrine.webp">图片 10：日本神社</option>
+                    <option value="/spectral-cross/data/fantasy-forest.webp">图片 11：幻想森林</option>
+                    <option value="/spectral-cross/data/fantasy-lake.webp">图片 12：幻想湖泊</option>
+                    <option value="/spectral-cross/data/fantasy-sea.webp">图片 13：幻想海洋</option>
+                    <option value="/spectral-cross/data/fantasy-flare.webp">图片 14：幻想光焰</option>
+                    <option value="/spectral-cross/data/cyber-space.webp">图片 15：赛博空间</option>
+                    <option value="/spectral-cross/data/cyber-network.webp">图片 16：赛博网络</option>
+                    <option value="/spectral-cross/data/cyber-magic.webp">图片 17：赛博魔法</option>
+                    <option value="/spectral-cross/data/movie-earth.webm">视频 1：地球</option>
+                    <option value="/spectral-cross/data/movie-matrix-code.webm">视频 2：黑客帝国代码</option>
+                    <option value="/spectral-cross/data/movie-number-stream.webm">视频 3：数字流</option>
+                    <option value="/spectral-cross/data/movie-water.webm">视频 4：水</option>
+                    <option value="custom">自定义文件…</option>
+                  </select>
+                  <input class="form-control form-control-sm"
+                         type="file" id="backgroundFile" accept="image/*,video/*">
+                </div>
+
+                <hr class="my-4">
+
+                <div class="mb-3">
+                  <label class="form-label">重置</label>
+                  <div>
+                    <button type="button" id="btnResetAllSettings" class="btn btn-sm btn-outline-danger">
+                      重置所有设置
+                    </button>
+                  </div>
+                  <div class="small text-muted mt-1">
+                    清除所有已保存的设置（路线样式、速度、检查点、背景等）并重新加载页面。此操作无法撤销。
+                  </div>
+                </div>
+
+              </div><!-- /settingsBody (modal-body) -->
+
+              <div class="modal-footer" id="settingsFooter">
+                <button type="button" id="btnCancelSettings" class="btn btn-outline-secondary"
+                                                             data-bs-dismiss="modal">取消</button>
+                <button type="button" id="btnApplySettings" class="btn btn-primary">应用并关闭</button>
+              </div>
+
+            </div><!-- /settingsPanel (modal-content) -->
+          </div><!-- /modal-dialog -->
+        </div><!-- /screenSettings -->
+
+      </div><!-- /canvasWrap -->
+
+      <!-- MIDI library (Bootstrap modal) -->
+      <div class="modal" id="screenLibrary" tabindex="-1" aria-labelledby="screenLibraryLabel" aria-hidden="true">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
+          <div class="modal-content">
+            <div class="modal-header">
+              <h5 class="modal-title fw-bold text-warning-emphasis" id="screenLibraryLabel">🎼 MIDI 音乐库</h5>
+              <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body">
+              <div id="libraryCollections" class="d-flex flex-wrap gap-1 mb-2 d-none"></div>
+              <div id="libraryInstruments" class="d-flex flex-wrap gap-1 mb-2 d-none"></div>
+              <div class="d-flex justify-content-between">
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-2" id="libraryCategoryToggle">
+                  <div class="btn-group" role="group" aria-label="MIDI category">
+                    <input type="radio" class="btn-check" name="midiLibraryCategory" id="midiCategoryModern" value="modern" autocomplete="off" checked>
+                    <label class="btn btn-outline-primary btn-sm" for="midiCategoryModern">现代</label>
+                    <input type="radio" class="btn-check" name="midiLibraryCategory" id="midiCategoryClassical" value="classical" autocomplete="off">
+                    <label class="btn btn-outline-primary btn-sm" for="midiCategoryClassical">古典</label>
+                  </div>
+                </div>
+                <div class="toolbar d-flex align-items-center gap-2 ms-auto">
+                  <div class="small d-none d-md-block">由 <a href="https://marmooo.github.io/free-midi/zh/">Free MIDI</a> 提供</div>
+                  <div id="libraryColumns" class="small"></div>
+                </div>
+              </div>
+              <div class="table-responsive text-nowrap">
+                <table id="libraryTable" class="table table-striped table-hover table-bordered table-sm align-middle w-100">
+                  <thead><!-- drop-inline-css !-->
+                    <tr><th></th></tr>
+                    <tr><td></td></tr>
+                  </thead>
+                  <tbody>
+                    <tr><th></th></tr>
+                    <tr><td></td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div id="libraryPagination" class="d-flex justify-content-center"></div>
+            </div>
+          </div>
+        </div>
+      </div><!-- /screenLibrary -->
+
+      <!-- SoundFont library (Bootstrap modal) -->
+      <div class="modal" id="soundFontLibraryModal" tabindex="-1" aria-labelledby="soundFontLibraryModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-scrollable">
+          <div class="modal-content">
+            <div class="modal-header">
+              <h5 class="modal-title fw-bold text-warning-emphasis" id="soundFontLibraryModalLabel">🎺 SoundFont 音色库</h5>
+              <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body">
+              <form id="soundFontLibraryList" class="d-flex flex-column gap-1">加载中…</form>
+            </div>
+          </div>
+        </div>
+      </div><!-- /soundFontLibraryModal -->
+
+    </div>
+
+    <!-- i18n strings for game.js (alerts/error messages, analysis progress labels, etc.
+         Dynamic text not held as HTML elements. For localization, swap only this block.) -->
+    <div id="i18nStrings" hidden>
+      <span data-key="randomMidi">🎲 随机 MIDI</span>
+      <span data-key="randomMidiLoading">⏳ 加载中…</span>
+      <span data-key="randomMidiStillLoading">MIDI 音乐库仍在加载，请稍后重试。</span>
+      <span data-key="randomMidiNoCandidates">音乐库中没有超过 1 分钟的曲目。</span>
+      <span data-key="randomMidiLoadFailedPrefix">随机 MIDI 加载失败： </span>
+      <span data-key="midiFromQueryFailedPrefix">MIDI 加载失败：</span>
+      <span data-key="unsupportedFileType">不支持的文件类型（支持 MIDI / SoundFont / 音频文件）</span>
+      <span data-key="beatmapGenerationFailedPrefix">谱面生成失败： </span>
+      <span data-key="audioNotLoaded">尚未加载音频</span>
+      <span data-key="analyzeTimeout">分析超时（{seconds} 秒），工作线程可能已停止。</span>
+      <span data-key="noOnsetDetected">未检测到有效的声音起始点。音频可能静音、过短或音量过低。</span>
+      <span data-key="analyzeWorkerErrorPrefix">分析工作线程错误： </span>
+      <span data-key="analyzeWorkerErrorUnknown">分析工作线程错误（原因未知，请查看控制台）</span>
+      <span data-key="soundFontLoadFailed">（加载失败）</span>
+      <span data-key="stage-stft">正在分析频率…</span>
+      <span data-key="stage-onset">正在检测声音起始点…</span>
+      <span data-key="stage-tempo">正在估算节奏…</span>
+      <span data-key="stage-grid">正在对齐节拍…</span>
+      <span data-key="stage-notes">正在生成音符…</span>
+      <span data-key="stage-done">完成</span>
+      <span data-key="stage-default">分析中…</span>
+    </div>
+
+    <div class="drop-inline-css
+      modal-backdrop show gap-1
+      form-control form-control-sm is-invalid
+      pagination page-item page-link active
+      btn-check btn btn-sm btn-outline-primary btn-outline-secondary m-1
+      list-group shadow-sm list-group-item py-1 px-2
+      d-none"></div>
+    <script type="module" src="/spectral-cross/index.js"></script>
+  </body>
+</html>

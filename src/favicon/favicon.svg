@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="tile" x1="8" y1="5" x2="57" y2="61" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#172542"/>
+      <stop offset="1" stop-color="#090f1d"/>
+    </linearGradient>
+    <linearGradient id="trace" x1="9" y1="51" x2="55" y2="12" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#52eaff"/>
+      <stop offset=".58" stop-color="#70f6ff"/>
+      <stop offset="1" stop-color="#d6a6ff"/>
+    </linearGradient>
+    <filter id="glow" x="1" y="4" width="62" height="58" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="3"/>
+    </filter>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#tile)" stroke="#8befff" stroke-opacity=".22"/>
+  <path d="M10 50 22 47 22 35 34 32 34 20 47 23 55 13" stroke="url(#trace)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" opacity=".32" filter="url(#glow)"/>
+  <path d="M10 50 22 47 22 35 34 32 34 20 47 23 55 13" stroke="url(#trace)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="10" cy="50" r="2.4" fill="#a2faff" opacity=".8"/>
+  <circle cx="55" cy="13" r="5.5" fill="#63efff" opacity=".24"/>
+  <circle cx="55" cy="13" r="2.6" fill="#f5ffff" stroke="#65efff" stroke-width="1.2"/>
+</svg>
