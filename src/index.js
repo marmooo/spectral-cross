@@ -2669,10 +2669,20 @@ function formatTrackShareLabel(maxChars = 48) {
   return shortTitle || siteName;
 }
 
+/** タブタイトル: アプリ名固定 + 曲情報 + 難易度 */
 function updateDocumentTitle() {
-  const track = formatTrackShareLabel(80);
-  const title = track ? `${track} · ${config.difficulty}` : "Spectral Cross";
-  document.title = title;
+  const meta = currentTrackMeta;
+  const title = (meta?.title || "").trim();
+  const site = (meta?.siteName || "").trim();
+  const diff = config.difficulty || "NORMAL";
+  const parts = [];
+  if (title) parts.push(title);
+  if (site) parts.push(site);
+  if (parts.length > 0) {
+    document.title = `Spectral Cross: ${parts.join(" · ")} · ${diff}`;
+  } else {
+    document.title = "Spectral Cross";
+  }
 }
 
 function getShareUrl() {
