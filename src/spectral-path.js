@@ -3,7 +3,12 @@ const ARROWS = ["↑", "→", "↓", "←"];
 const COLORS = ["#49f6ff", "#ff63d8", "#ffc857", "#9b83ff"];
 const DIRECTION_ANGLE = [-Math.PI / 2, 0, Math.PI / 2, Math.PI];
 const JUDGMENT_WINDOWS = { perfect: 0.040, great: 0.080, good: 0.150 };
-const JUDGMENT_SCORE = { perfect: 1000, great: 800, good: 500, miss: 0 };
+// Score calculation aligned with tip-tap-notes (rhythm-game.js #applyJudgment):
+// the maximum score is 1,000,000 regardless of chart length, split evenly
+// across all events and weighted by judgment. Rounding is applied to the
+// running total on every judgment, exactly as in tip-tap-notes.
+const MAX_SCORE = 1_000_000;
+const JUDGMENT_RATIO = { perfect: 1.00, great: 0.80, good: 0.50, miss: 0 };
 // Waypoints store their actual (slightly varied) heading in radians.
 const VECTOR = new Proxy([], {
   get: (_target, angle) => [Math.cos(Number(angle)), Math.sin(Number(angle))],
@@ -259,7 +264,12 @@ export class SpectralPath {
       this.#recordMistake(event, direction);
     } else {
       this.#gradeByEvent[this.#index] = grade;
-      this.#score += JUDGMENT_SCORE[grade];
+      const basePerEvent = this.#events.length > 0
+        ? MAX_SCORE / this.#events.length
+        : 0;
+      this.#score = Math.round(
+        this.#score + basePerEvent * JUDGMENT_RATIO[grade],
+      );
       if (grade === "perfect") this.#perfect++;
       else if (grade === "great") this.#great++;
       else this.#good++;
