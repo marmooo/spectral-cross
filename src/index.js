@@ -789,7 +789,7 @@ function applyNotes(forceResend = false) {
 
 const pathGame = new SpectralPath(actionCanvas);
 
-function collapseOnsets(notes) {
+function collapseOnsets(notes, preferNonDrum = false) {
   const sorted = notes.slice().sort((a, b) => a.startTime - b.startTime);
   const groups = [];
   for (const note of sorted) {
@@ -801,9 +801,12 @@ function collapseOnsets(notes) {
     }
   }
   return groups.map((group) =>
-    group.reduce((best, note) =>
-      note.noteNumber > best.noteNumber ? note : best
-    )
+    group.reduce((best, note) => {
+      if (preferNonDrum && (note.channel !== 9) !== (best.channel !== 9)) {
+        return note.channel !== 9 ? note : best;
+      }
+      return note.noteNumber > best.noteNumber ? note : best;
+    })
   );
 }
 
@@ -851,43 +854,70 @@ function buildPrimaryMelody(notes, sourceMode, difficulty) {
         n.channel !== 9 && n.noteNumber >= 42 && n.noteNumber <= 96
       ),
     );
-    melody = winner.length ? fillMelodyGaps(winner, allParts) : allParts;
+    // Any sounding part (low parts and drums included) may bridge a gap the
+    // lead parts cannot, so a turn appears whenever music is playing.
+    const anyParts = collapseOnsets(notes, true);
+    const sounding = soundingIntervals(notes);
+    melody = winner.length
+      ? fillMelodyGaps(winner, allParts, anyParts, sounding)
+      : fillMelodyGaps(allParts, allParts, anyParts, sounding);
   } else {
     const detectedOnsets = collapseOnsets(notes);
     // Audio charts can have large gaps when the onset detector misses quieter
     // notes. Reuse only onsets produced by audio analysis to bridge those gaps.
-    melody = fillMelodyGaps(detectedOnsets, notes, 0.72, 0.32);
+    melody = fillMelodyGaps(
+      detectedOnsets,
+      notes,
+      notes,
+      soundingIntervals(notes),
+      0.72,
+      0.32,
+    );
   }
 
   const minGap =
     ({ EASY: 0.6, BASIC: 0.5, NORMAL: 0.4, HARD: 0.3, EXPERT: 0.2 })[
       difficulty
     ] ?? 0.4;
+  // Very short notes become same-direction repeat presses instead of being
+  // dropped: a note closer than minGap is still kept when it repeats the
+  // previous pitch and is at least repeatGap away.
+  const repeatGap = Math.max(0.18, minGap * 0.5);
   const spaced = [];
   for (const note of melody) {
-    if (note.noteNumber < 42 || note.noteNumber > 96) continue;
-    if (
-      spaced.length &&
-      note.startTime - spaced[spaced.length - 1].startTime < minGap
-    ) continue;
+    if (!note.fill && (note.noteNumber < 42 || note.noteNumber > 96)) {
+      continue;
+    }
+    const last = spaced[spaced.length - 1];
+    if (last) {
+      const gap = note.startTime - last.startTime;
+      if (gap <= 0) continue;
+      const samePitch = note.noteNumber === last.noteNumber;
+      if (gap < minGap && !(samePitch && gap >= repeatGap)) continue;
+    }
     spaced.push(note);
   }
-  let lastPitch = spaced[0]?.noteNumber ?? 60;
-  let horizontal = 0;
+  // Direction is sticky: repeated or near pitches keep pressing the same
+  // direction, and the route turns once only when the pitch moves at least
+  // two semitones from the pitch where the current direction began.
+  let direction = spaced[0] ? spaced[0].noteNumber % 4 : 0;
+  let anchorPitch = spaced[0]?.noteNumber ?? 60;
   const generated = spaced.map((note, i) => {
-    const change = note.noteNumber - lastPitch;
-    let direction;
-    if (i === 0) direction = note.noteNumber % 4;
-    else if (change >= 2) direction = 0; // melody rises
-    else if (change <= -2) direction = 2; // melody falls
-    else if (change > 0) direction = 1;
-    else if (change < 0) direction = 3;
-    else direction = horizontal++ % 2 ? 3 : 1;
-    lastPitch = note.noteNumber;
+    let repeat = false;
+    if (i === 0) {
+      direction = note.noteNumber % 4;
+      anchorPitch = note.noteNumber;
+    } else if (Math.abs(note.noteNumber - anchorPitch) >= 2) {
+      direction = note.noteNumber > anchorPitch ? 0 : 2; // rise / fall
+      anchorPitch = note.noteNumber;
+    } else {
+      repeat = true;
+    }
     return {
       startTime: note.startTime,
       noteNumber: note.noteNumber,
       direction,
+      repeat,
     };
   });
   return avoidRouteRetracing(generated);
@@ -895,23 +925,15 @@ function buildPrimaryMelody(notes, sourceMode, difficulty) {
 
 // Keep the four-way melody route moving into new space. A pitch contour may
 // ask for an immediate reversal or close a tiny loop; redirect only those
-// turns so the drawn trail stays readable and the shown input still matches it.
+// turns so the drawn trail stays readable and the shown input still matches
+// it. Straight repeats (same generated direction as the previous event) are
+// never redirected: pressing the same way again is the point of a repeat.
 function avoidRouteRetracing(events) {
   const vectors = [[0, -1], [1, 0], [0, 1], [-1, 0]];
   const route = [];
   const visited = [{ x: 0, y: 0 }];
   let x = 0, y = 0, heading = 0, previousTime = 0;
-  let seed = 2166136261;
-  for (const event of events.slice(0, 32)) {
-    seed = Math.imul(
-      seed ^ ((event.noteNumber << 10) + Math.round(event.startTime * 1000)),
-      16777619,
-    ) >>> 0;
-  }
-  const random = () => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
+  let previousGenerated = null;
   for (let i = 0; i < events.length; i++) {
     const event = events[i];
     const travel = Math.max(0, event.startTime - previousTime);
@@ -922,85 +944,206 @@ function avoidRouteRetracing(events) {
       (events[i + 1]?.startTime ?? event.startTime + 0.6) - event.startTime,
     );
     const reverse = (heading + 2) % 4;
-    let best = event.direction, bestScore = -Infinity;
-    const recentDirections = route.slice(-8).map((item) => item.direction);
-    const previousDirection = recentDirections[recentDirections.length - 1];
-    for (let direction = 0; direction < 4; direction++) {
-      if (direction === reverse) continue;
-      const nextX = x + vectors[direction][0] * nextGap;
-      const nextY = y + vectors[direction][1] * nextGap;
-      let nearest = Infinity;
-      for (const point of visited.slice(-10)) {
-        nearest = Math.min(
-          nearest,
-          Math.hypot(nextX - point.x, nextY - point.y),
-        );
+    let best;
+    if (event.repeat && route.length) {
+      // A repeat press keeps the direction the player just pressed, even if
+      // that press was itself redirected sideways.
+      best = heading;
+    } else if (event.direction === reverse) {
+      // The contour asks to reverse: turn sideways instead of going straight,
+      // so the turn still happens. Rising contours prefer right, falling left.
+      const preferredSide = event.direction === 0 ? 1 : 3;
+      best = preferredSide;
+      let bestScore = -Infinity;
+      for (const direction of [1, 3]) {
+        const nextX = x + vectors[direction][0] * nextGap;
+        const nextY = y + vectors[direction][1] * nextGap;
+        let nearest = Infinity;
+        for (const point of visited.slice(-10)) {
+          nearest = Math.min(
+            nearest,
+            Math.hypot(nextX - point.x, nextY - point.y),
+          );
+        }
+        const spatialSafety = Math.min(nearest, 1.5) * 0.5 -
+          (nearest < 0.45 ? 5 : 0);
+        const score = spatialSafety + (direction === preferredSide ? 0.3 : 0);
+        if (score > bestScore) {
+          bestScore = score;
+          best = direction;
+        }
       }
-      const recentCount = recentDirections.filter((item) =>
-        item === direction
-      ).length;
-      const melodyMatch = direction === event.direction ? 1.8 : 0;
-      const variety = recentCount * 0.8 +
-        (direction === previousDirection ? 1.1 : 0);
-      const spatialSafety = Math.min(nearest, 1.5) * 0.5 -
-        (nearest < 0.45 ? 5 : 0);
-      const score = melodyMatch - variety + spatialSafety;
-      if (score > bestScore) {
-        bestScore = score;
-        best = direction;
-      }
-    }
-    // A small, repeatable nudge makes looped tracks take slightly different
-    // routes while keeping the overwhelming majority melody-led.
-    if (random() < 0.14) {
-      const alternatives = [0, 1, 2, 3].filter((direction) =>
-        direction !== reverse && direction !== best
-      );
-      if (alternatives.length) {
-        best = alternatives[Math.floor(random() * alternatives.length)];
+    } else if (event.direction === previousGenerated) {
+      best = event.direction;
+    } else {
+      best = event.direction;
+      let bestScore = -Infinity;
+      for (let direction = 0; direction < 4; direction++) {
+        if (direction === reverse) continue;
+        const nextX = x + vectors[direction][0] * nextGap;
+        const nextY = y + vectors[direction][1] * nextGap;
+        let nearest = Infinity;
+        for (const point of visited.slice(-10)) {
+          nearest = Math.min(
+            nearest,
+            Math.hypot(nextX - point.x, nextY - point.y),
+          );
+        }
+        const melodyMatch = direction === event.direction ? 1.8 : 0;
+        const spatialSafety = Math.min(nearest, 1.5) * 0.5 -
+          (nearest < 0.45 ? 5 : 0);
+        const score = melodyMatch + spatialSafety;
+        if (score > bestScore) {
+          bestScore = score;
+          best = direction;
+        }
       }
     }
     route.push({ ...event, direction: best });
     visited.push({ x, y });
     heading = best;
+    previousGenerated = event.direction;
     previousTime = event.startTime;
   }
   return route;
 }
 
-function fillMelodyGaps(primary, candidates, maxGap = 0.95, minSpacing = 0.5) {
+// Merged [start, end] stretches during which at least one note is sounding.
+function soundingIntervals(notes) {
+  const intervals = notes
+    .map((
+      n,
+    ) => [n.startTime, Math.max(n.endTime ?? n.startTime, n.startTime + 0.05)])
+    .sort((a, b) => a[0] - b[0]);
+  const merged = [];
+  for (const [start, end] of intervals) {
+    const last = merged[merged.length - 1];
+    if (last && start <= last[1]) last[1] = Math.max(last[1], end);
+    else merged.push([start, end]);
+  }
+  return merged;
+}
+
+// Fill every stretch longer than maxGap without a turn: before the first
+// primary note, between primary notes, and after the last one, for as long
+// as music is sounding. Lead-range candidates are preferred; any other
+// sounding part (low parts, drums) bridges what they cannot. If a held
+// sound still leaves a stretch with no onset to use, a turn is placed on
+// the held pitch so the route never goes quiet while music plays.
+function fillMelodyGaps(
+  primary,
+  candidates,
+  fallbackCandidates = candidates,
+  sounding = [],
+  maxGap = 0.95,
+  minSpacing = 0.5,
+) {
   const main = primary.slice().sort((a, b) => a.startTime - b.startTime);
-  const fallback = candidates.slice().sort((a, b) => a.startTime - b.startTime);
-  if (main.length < 2) return main;
-  const filled = [main[0]];
-  for (let i = 1; i < main.length; i++) {
-    const next = main[i];
-    let previous = filled[filled.length - 1];
-    while (next.startTime - previous.startTime > maxGap) {
-      const earliest = previous.startTime + minSpacing;
-      const latest = next.startTime - minSpacing;
-      if (earliest > latest) break;
-      const target = previous.startTime + Math.max(minSpacing, maxGap * 0.72);
-      let candidate = null, bestDistance = Infinity;
-      for (const note of fallback) {
-        if (note.startTime < earliest || note.startTime > latest) continue;
-        const isMain = main.some((mainNote) =>
-          Math.abs(mainNote.startTime - note.startTime) < 0.09
-        );
-        if (isMain) continue;
-        const distance = Math.abs(note.startTime - target);
-        if (distance < bestDistance) {
-          bestDistance = distance;
-          candidate = note;
-        }
+  if (!main.length) return main;
+  const poolA = candidates.slice().sort((a, b) => a.startTime - b.startTime);
+  const poolB = fallbackCandidates.slice().sort((a, b) =>
+    a.startTime - b.startTime
+  );
+  const spanStart = sounding.length ? sounding[0][0] : main[0].startTime;
+  const spanEnd = sounding.length
+    ? sounding[sounding.length - 1][1]
+    : main[main.length - 1].startTime;
+  const isMainTime = (t) =>
+    main.some((mainNote) => Math.abs(mainNote.startTime - t) < 0.09);
+  const pickFrom = (pool, earliest, latest, target) => {
+    let best = null, bestDistance = Infinity;
+    for (const note of pool) {
+      if (note.startTime < earliest || note.startTime > latest) continue;
+      if (isMainTime(note.startTime)) continue;
+      const distance = Math.abs(note.startTime - target);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = note;
       }
+    }
+    return best ? { note: best, distance: bestDistance } : null;
+  };
+  const pickCandidate = (earliest, latest, target) => {
+    const a = pickFrom(poolA, earliest, latest, target);
+    const b = pickFrom(poolB, earliest, latest, target);
+    if (a && b) {
+      return b.distance < a.distance - 0.15
+        ? { ...b.note, fill: true }
+        : a.note;
+    }
+    if (a) return a.note;
+    if (b) return { ...b.note, fill: true };
+    return null;
+  };
+  const filled = [];
+  const fillBetween = (prevTime, nextTime) => {
+    let prev = prevTime;
+    while (nextTime - prev > maxGap) {
+      const earliest = prev + minSpacing;
+      const latest = nextTime - minSpacing;
+      if (earliest > latest) break;
+      const target = prev + Math.max(minSpacing, maxGap * 0.72);
+      const candidate = pickCandidate(earliest, latest, target);
       if (!candidate) break;
       filled.push(candidate);
-      previous = candidate;
+      prev = candidate.startTime;
     }
-    filled.push(next);
+  };
+  fillBetween(spanStart - minSpacing, main[0].startTime);
+  filled.push(main[0]);
+  for (let i = 1; i < main.length; i++) {
+    fillBetween(filled[filled.length - 1].startTime, main[i].startTime);
+    filled.push(main[i]);
   }
-  return filled.sort((a, b) => a.startTime - b.startTime);
+  fillBetween(filled[filled.length - 1].startTime, spanEnd + minSpacing);
+  filled.sort((a, b) => a.startTime - b.startTime);
+
+  // Held sounds have no onsets to borrow; place turns on the held pitch.
+  const pitchAt = (t) => {
+    let best = null;
+    for (const note of poolB) {
+      const end = Math.max(
+        note.endTime ?? note.startTime,
+        note.startTime + 0.05,
+      );
+      if (note.startTime > t || t >= end) continue;
+      if (!best) best = note;
+      else if (best.channel === 9 && note.channel !== 9) best = note;
+      else if (
+        (note.channel !== 9) === (best.channel !== 9) &&
+        note.noteNumber > best.noteNumber
+      ) best = note;
+    }
+    return best;
+  };
+  const result = [];
+  let index = 0;
+  const addHeldTurns = (cursor, until) => {
+    while (until - cursor > maxGap) {
+      const t = cursor + Math.max(minSpacing, maxGap * 0.72);
+      const source = pitchAt(t);
+      if (!source) break;
+      result.push({ ...source, startTime: t, fill: true });
+      cursor = t;
+    }
+    return cursor;
+  };
+  for (const [start, end] of sounding) {
+    let cursor = start - minSpacing;
+    while (index < filled.length && filled[index].startTime < start) {
+      result.push(filled[index]);
+      index++;
+    }
+    while (index < filled.length && filled[index].startTime <= end) {
+      cursor = addHeldTurns(cursor, filled[index].startTime);
+      result.push(filled[index]);
+      cursor = filled[index].startTime;
+      index++;
+    }
+    addHeldTurns(cursor, end);
+  }
+  while (index < filled.length) result.push(filled[index++]);
+  return result.sort((a, b) => a.startTime - b.startTime);
 }
 
 // メインスレッドから Worker へ現在時刻を送り、SHORT終了判定も行う。
