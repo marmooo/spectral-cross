@@ -842,7 +842,16 @@ function buildPrimaryMelody(notes, sourceMode, difficulty) {
         : program <= 7
         ? 0.5
         : 0;
-      const score = line.length * (0.75 + inLeadRange * 0.65) + range * 0.12 +
+      // Count melodic content, not raw onsets: a channel repeating
+      // one pitch (a bass ostinato) must not outscore the melody
+      // just by playing more notes. Pitch changes count fully,
+      // same-pitch repeats count at 0.15.
+      let pitchChanges = 0;
+      for (let i = 1; i < line.length; i++) {
+        if (line[i].noteNumber !== line[i - 1].noteNumber) pitchChanges++;
+      }
+      const melodicLength = pitchChanges + (line.length - pitchChanges) * 0.15;
+      const score = melodicLength * (0.75 + inLeadRange * 0.65) + range * 0.12 +
         avg * 0.02 + leadBonus;
       if (score > winnerScore) {
         winner = line;
@@ -886,7 +895,11 @@ function buildPrimaryMelody(notes, sourceMode, difficulty) {
   // between (a fast tremolo alternating two pitches), the repeat would
   // hide that pitch change, so the next kept note waits until a changed
   // pitch can be shown.
-  const repeatGap = Math.max(0.18, minGap * 0.5);
+  // Pitch-change presses closer than this are thinned out: at
+  // 0.2s spacing every turn draws a tiny leg and the route
+  // zigzags in place until its lines overlap. 0.75 * minGap keeps
+  // NORMAL presses at least 0.3s apart while EXPERT stays dense.
+  const repeatGap = Math.max(0.18, minGap * 0.75);
   const generated = [];
   let direction = 0;
   let lastKept = null;
@@ -966,6 +979,10 @@ function avoidRouteRetracing(events) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
   const detourChance = 0.25;
+  // Same-pitch repeats keep direction, but a run longer than this
+  // many presses turns once so one key is never mashed endlessly.
+  const REPEAT_RUN_CAP = 12;
+  let repeatRun = 0;
   for (let i = 0; i < events.length; i++) {
     const event = events[i];
     const travel = Math.max(0, event.startTime - previousTime);
@@ -1087,11 +1104,18 @@ function avoidRouteRetracing(events) {
       const continuesPair = (d) =>
         n >= 3 && d === shown[n - 2] &&
         shown[n - 1] !== d && shown[n - 3] === shown[n - 1];
-      if (
-        continuesPair(choice) &&
-        safeEnough(other === choice ? preferred : other, 0.08)
-      ) {
-        choice = other === choice ? preferred : other;
+      // Break the alternation whenever the other side's leg does
+      // not run along the trail; an endpoint touching a recent
+      // turn point is a readable crossing, so endpoint clearance
+      // alone must not keep the pair going.
+      const pairAlt = other === choice ? preferred : other;
+      if (continuesPair(choice) && !legHugsTrail(pairAlt)) {
+        choice = pairAlt;
+      } else if (continuesPair(choice) && !legHugsTrail(heading)) {
+        // Both turns either continue the pair or hug the trail:
+        // going straight breaks the pair and extends the route
+        // outward, which reads better than zigzagging in place.
+        choice = heading;
       }
       if (!safeEnough(choice, 0.08)) {
         const fallback = choice === preferred ? other : preferred;
@@ -1100,10 +1124,18 @@ function avoidRouteRetracing(events) {
       return choice;
     };
     let best;
-    if (event.repeat && route.length) {
+    if (event.repeat && route.length && repeatRun < REPEAT_RUN_CAP) {
       // A repeat press keeps the direction the player just pressed, even if
       // that press was itself redirected sideways.
       best = heading;
+      repeatRun++;
+    } else if (event.repeat && route.length) {
+      // A same-pitch run that never ends (an ostinato the lead
+      // selection could not avoid, or a long held fill) would mash
+      // one key forever: turn once, then repeats continue the new
+      // direction.
+      best = pickTurn((heading + 1) % 4);
+      repeatRun = 0;
     } else {
       // A changed pitch always turns: the next press is the left or
       // the right of the current heading, never straight on and
@@ -1123,6 +1155,7 @@ function avoidRouteRetracing(events) {
       const sides = [(heading + 1) % 4, (heading + 3) % 4];
       best = legOverlap(sides[0]) <= legOverlap(sides[1]) ? sides[0] : sides[1];
     }
+    if (!event.repeat) repeatRun = 0;
     route.push({ ...event, direction: best });
     visited.push({ x, y });
     heading = best;
