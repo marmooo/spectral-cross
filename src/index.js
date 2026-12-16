@@ -879,47 +879,62 @@ function buildPrimaryMelody(notes, sourceMode, difficulty) {
     ({ EASY: 0.6, BASIC: 0.5, NORMAL: 0.4, HARD: 0.3, EXPERT: 0.2 })[
       difficulty
     ] ?? 0.4;
-  // Very short notes become same-direction repeat presses instead of being
-  // dropped: a note closer than minGap is still kept when it repeats the
-  // previous pitch and is at least repeatGap away.
+  // Very short notes become presses instead of being dropped: a note
+  // closer than minGap is still kept when it is at least repeatGap away.
+  // A same-pitch note becomes a same-direction repeat press, but only
+  // while the pitch has stayed put: if a different pitch was skipped in
+  // between (a fast tremolo alternating two pitches), the repeat would
+  // hide that pitch change, so the next kept note waits until a changed
+  // pitch can be shown.
   const repeatGap = Math.max(0.18, minGap * 0.5);
-  const spaced = [];
+  const generated = [];
+  let direction = 0;
+  let lastKept = null;
+  let sawDifferentPitch = false;
   for (const note of melody) {
     if (!note.fill && (note.noteNumber < 42 || note.noteNumber > 96)) {
       continue;
     }
-    const last = spaced[spaced.length - 1];
-    if (last) {
-      const gap = note.startTime - last.startTime;
-      if (gap <= 0) continue;
-      const samePitch = note.noteNumber === last.noteNumber;
-      if (gap < minGap && !(samePitch && gap >= repeatGap)) continue;
-    }
-    spaced.push(note);
-  }
-  // Direction is sticky: repeated or near pitches keep pressing the same
-  // direction, and the route turns once only when the pitch moves at least
-  // two semitones from the pitch where the current direction began.
-  let direction = spaced[0] ? spaced[0].noteNumber % 4 : 0;
-  let anchorPitch = spaced[0]?.noteNumber ?? 60;
-  const generated = spaced.map((note, i) => {
-    let repeat = false;
-    if (i === 0) {
+    if (!lastKept) {
       direction = note.noteNumber % 4;
-      anchorPitch = note.noteNumber;
-    } else if (Math.abs(note.noteNumber - anchorPitch) >= 2) {
-      direction = note.noteNumber > anchorPitch ? 0 : 2; // rise / fall
-      anchorPitch = note.noteNumber;
+      generated.push({
+        startTime: note.startTime,
+        noteNumber: note.noteNumber,
+        direction,
+        repeat: false,
+      });
+      lastKept = note;
+      continue;
+    }
+    const gap = note.startTime - lastKept.startTime;
+    if (gap <= 0) continue;
+    const pitchChanged = note.noteNumber !== lastKept.noteNumber;
+    const keep = gap >= minGap ||
+      (gap >= repeatGap && pitchChanged) ||
+      (gap >= repeatGap && !sawDifferentPitch);
+    if (!keep) {
+      if (pitchChanged) sawDifferentPitch = true;
+      continue;
+    }
+    // Same pitch: press the same direction again. Changed pitch: turn
+    // with the contour (a step sideways, a leap up or down), so a pitch
+    // change always answers with a direction change.
+    let repeat = false;
+    if (pitchChanged) {
+      const change = note.noteNumber - lastKept.noteNumber;
+      direction = change >= 2 ? 0 : change <= -2 ? 2 : change > 0 ? 1 : 3;
     } else {
       repeat = true;
     }
-    return {
+    generated.push({
       startTime: note.startTime,
       noteNumber: note.noteNumber,
       direction,
       repeat,
-    };
-  });
+    });
+    lastKept = note;
+    sawDifferentPitch = false;
+  }
   return avoidRouteRetracing(generated);
 }
 
@@ -933,76 +948,184 @@ function avoidRouteRetracing(events) {
   const route = [];
   const visited = [{ x: 0, y: 0 }];
   let x = 0, y = 0, heading = 0, previousTime = 0;
-  let previousGenerated = null;
+  // Deterministic randomness, seeded from the chart itself so the
+  // same song always produces the same route: most turns follow the
+  // pitch contour, but a minority detour to the other side so the
+  // route neither staircases in one direction nor circles in place.
+  let seed = 2166136261;
+  for (const e of events) {
+    seed ^= Math.round(e.startTime * 1000) + e.noteNumber * 131;
+    seed = Math.imul(seed, 16777619);
+  }
+  let rngState = seed >>> 0;
+  const rng = () => {
+    rngState = (rngState + 0x6D2B79F5) >>> 0;
+    let t = rngState;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const detourChance = 0.25;
   for (let i = 0; i < events.length; i++) {
     const event = events[i];
     const travel = Math.max(0, event.startTime - previousTime);
     x += vectors[heading][0] * travel;
     y += vectors[heading][1] * travel;
+    // The leg this press draws runs until the next press, so its
+    // length is the actual gap (a floor would invent overlaps on
+    // fast notes).
     const nextGap = Math.max(
-      0.35,
+      0.05,
       (events[i + 1]?.startTime ?? event.startTime + 0.6) - event.startTime,
     );
     const reverse = (heading + 2) % 4;
+    const nearestAfter = (direction) => {
+      const nextX = x + vectors[direction][0] * nextGap;
+      const nextY = y + vectors[direction][1] * nextGap;
+      let nearest = Infinity;
+      for (const point of visited.slice(-10)) {
+        nearest = Math.min(
+          nearest,
+          Math.hypot(nextX - point.x, nextY - point.y),
+        );
+      }
+      return nearest;
+    };
+    // A turn is safe enough when its endpoint stays clear of recent
+    // turn points, or when only the endpoint touches one (the route
+    // crosses its trail at a point but the leg itself is new ground).
+    const safeEnough = (direction, midThreshold = 0.2) => {
+      if (nearestAfter(direction) >= 0.25) return true;
+      const midX = x + vectors[direction][0] * nextGap * 0.5;
+      const midY = y + vectors[direction][1] * nextGap * 0.5;
+      let nearest = Infinity;
+      for (const point of visited.slice(-10)) {
+        nearest = Math.min(nearest, Math.hypot(midX - point.x, midY - point.y));
+      }
+      return nearest >= midThreshold;
+    };
+    // A leg drawn along an earlier leg is unreadable, while
+    // crossing the trail at a point is fine: refuse collinear
+    // overlaps with recent segments when the other side is free.
+    const legOverlap = (direction) => {
+      const [vx, vy] = vectors[direction];
+      const points = [...visited.slice(-48), { x, y }];
+      let worst = 0;
+      for (let k = 0; k + 1 < points.length; k++) {
+        const ax = points[k].x, ay = points[k].y;
+        const bx = points[k + 1].x, by = points[k + 1].y;
+        const sx = bx - ax, sy = by - ay;
+        if (Math.abs(sx * vy - sy * vx) > 0.01) continue;
+        const perp = Math.abs((ax - x) * vy - (ay - y) * vx);
+        if (perp > 0.08) continue;
+        const t0 = (ax - x) * vx + (ay - y) * vy;
+        const t1 = (bx - x) * vx + (by - y) * vy;
+        const overlap = Math.min(Math.max(t0, t1), nextGap) -
+          Math.max(Math.min(t0, t1), 0);
+        worst = Math.max(worst, overlap);
+      }
+      return worst;
+    };
+    const legHugsTrail = (direction) => legOverlap(direction) > 0.05;
+    // Pick a perpendicular turn: the contour's preferred side, with
+    // an occasional detour to the other side. A choice that would
+    // extend a two-direction alternation (A, B, A, B) is swapped.
+    const pickTurn = (preferred) => {
+      const other = (preferred + 2) % 4;
+      // Detour more often when recent presses have settled onto two
+      // directions, so variety returns without constant randomness.
+      const recentDirs = route.filter((r) => !r.repeat).slice(-8).map((r) =>
+        r.direction
+      );
+      const twoDirSettled = recentDirs.length >= 6 &&
+        new Set(recentDirs.slice(-6)).size <= 2;
+      const period4 = recentDirs.length >= 8 &&
+        recentDirs[7] === recentDirs[3] && recentDirs[6] === recentDirs[2] &&
+        recentDirs[5] === recentDirs[1] && recentDirs[4] === recentDirs[0];
+      // Force a break when settled: for a period-4 cycle the break
+      // is the candidate that is not next in the cycle; for a
+      // two-direction settle it is the non-preferred side.
+      const forced = period4
+        ? [preferred, other].find((d) => d !== recentDirs[4])
+        : twoDirSettled
+        ? other
+        : null;
+      // Forced breaks still need real clearance from the trail.
+      let choice = forced !== null && safeEnough(forced, 0.08)
+        ? forced
+        : rng() < detourChance
+        ? other
+        : preferred;
+      // Prefer the clearer side when the chosen leg would run along
+      // the drawn trail and the other side is clearly freer. Judged
+      // by the leg midpoint: an endpoint touching a turn point is a
+      // readable crossing, a leg hugging the trail is not.
+      const midpointDist = (direction) => {
+        const midX = x + vectors[direction][0] * nextGap * 0.5;
+        const midY = y + vectors[direction][1] * nextGap * 0.5;
+        let nearest = Infinity;
+        for (const point of visited.slice(-10)) {
+          nearest = Math.min(
+            nearest,
+            Math.hypot(midX - point.x, midY - point.y),
+          );
+        }
+        return nearest;
+      };
+      const alt = choice === preferred ? other : preferred;
+      if (
+        midpointDist(choice) < nextGap * 0.35 &&
+        midpointDist(alt) > midpointDist(choice) + nextGap * 0.4
+      ) {
+        choice = alt;
+      }
+      if (legOverlap(choice) > legOverlap(alt) && legHugsTrail(choice)) {
+        choice = alt;
+      }
+      const shown = route.map((r) => r.direction);
+      const n = shown.length;
+      const continuesPair = (d) =>
+        n >= 3 && d === shown[n - 2] &&
+        shown[n - 1] !== d && shown[n - 3] === shown[n - 1];
+      if (
+        continuesPair(choice) &&
+        safeEnough(other === choice ? preferred : other, 0.08)
+      ) {
+        choice = other === choice ? preferred : other;
+      }
+      if (!safeEnough(choice, 0.08)) {
+        const fallback = choice === preferred ? other : preferred;
+        if (safeEnough(fallback, 0.08)) choice = fallback;
+      }
+      return choice;
+    };
     let best;
     if (event.repeat && route.length) {
       // A repeat press keeps the direction the player just pressed, even if
       // that press was itself redirected sideways.
       best = heading;
-    } else if (event.direction === reverse) {
-      // The contour asks to reverse: turn sideways instead of going straight,
-      // so the turn still happens. Rising contours prefer right, falling left.
-      const preferredSide = event.direction === 0 ? 1 : 3;
-      best = preferredSide;
-      let bestScore = -Infinity;
-      for (const direction of [1, 3]) {
-        const nextX = x + vectors[direction][0] * nextGap;
-        const nextY = y + vectors[direction][1] * nextGap;
-        let nearest = Infinity;
-        for (const point of visited.slice(-10)) {
-          nearest = Math.min(
-            nearest,
-            Math.hypot(nextX - point.x, nextY - point.y),
-          );
-        }
-        const spatialSafety = Math.min(nearest, 1.5) * 0.5 -
-          (nearest < 0.45 ? 5 : 0);
-        const score = spatialSafety + (direction === preferredSide ? 0.3 : 0);
-        if (score > bestScore) {
-          bestScore = score;
-          best = direction;
-        }
-      }
-    } else if (event.direction === previousGenerated) {
-      best = event.direction;
     } else {
-      best = event.direction;
-      let bestScore = -Infinity;
-      for (let direction = 0; direction < 4; direction++) {
-        if (direction === reverse) continue;
-        const nextX = x + vectors[direction][0] * nextGap;
-        const nextY = y + vectors[direction][1] * nextGap;
-        let nearest = Infinity;
-        for (const point of visited.slice(-10)) {
-          nearest = Math.min(
-            nearest,
-            Math.hypot(nextX - point.x, nextY - point.y),
-          );
-        }
-        const melodyMatch = direction === event.direction ? 1.8 : 0;
-        const spatialSafety = Math.min(nearest, 1.5) * 0.5 -
-          (nearest < 0.45 ? 5 : 0);
-        const score = melodyMatch + spatialSafety;
-        if (score > bestScore) {
-          bestScore = score;
-          best = direction;
-        }
-      }
+      // A changed pitch always turns: the next press is the left or
+      // the right of the current heading, never straight on and
+      // never back. The contour picks the side; a contour pointing
+      // straight or back maps to its clockwise side, so a climb
+      // turns up and a descent turns down.
+      const preferred = event.direction === heading ||
+          event.direction === reverse
+        ? event.direction ^ 1
+        : event.direction;
+      best = pickTurn(preferred);
+    }
+    if (!event.repeat && legHugsTrail(best)) {
+      // Whatever the contour asked for, a leg drawn along an
+      // earlier leg is unreadable: take the side that overlaps
+      // the trail least.
+      const sides = [(heading + 1) % 4, (heading + 3) % 4];
+      best = legOverlap(sides[0]) <= legOverlap(sides[1]) ? sides[0] : sides[1];
     }
     route.push({ ...event, direction: best });
     visited.push({ x, y });
     heading = best;
-    previousGenerated = event.direction;
     previousTime = event.startTime;
   }
   return route;
