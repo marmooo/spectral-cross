@@ -572,7 +572,7 @@
         <canvas id="noteCanvas"     class="gameLayer"></canvas>
         <canvas id="particleCanvas" class="gameLayer"></canvas>
         <canvas id="uiCanvas"       class="gameLayer"></canvas>
-        <canvas id="actionCanvas"  class="gameLayer" aria-label="Spectral Cross. At each marked bend, press an arrow key or WASD, or tap the matching direction on the on-screen pad."></canvas>
+        <canvas id="actionCanvas"  class="gameLayer" aria-label="Spectral Cross. At each marked bend, press an arrow key or WASD, or flick anywhere on the screen in the direction of the bend."></canvas>
 
         <!-- HUD stack: pause button, track attribution, score. Laid out together as a
              CSS Grid (see #hudStack) so they never overlap and the narrow/wide reflow
@@ -671,7 +671,7 @@
               <p id="startHintInitial1" class="text-muted small mb-1">Music becomes a continuous path, drawn several seconds ahead</p>
               <p id="startHintInitial2" class="text-muted small">A circle marks each turn. Follow the bend and choose its direction.</p>
               <div id="gameLegend" class="small text-muted">
-                <div>Use ↑ ↓ ← → or W A S D, or tap the matching arrow on the on-screen pad.</div>
+                <div>Use ↑ ↓ ← → or W A S D, or flick anywhere on the screen in the direction of the bend.</div>
                 <div>Missed sections turn red. At the end, see the path you guided the melody along.</div>
               </div>
             </div>
@@ -743,7 +743,7 @@
           <div class="d-flex gap-1 flex-wrap justify-content-center mb-1">
             <span id="keyHintReady" class="d-inline-flex gap-1 flex-wrap justify-content-center"></span>
           </div>
-          <p class="small text-muted mb-3">At each circle, follow the bend: ↑ ↓ ← → / W A S D, or tap the matching arrow on the on-screen pad.</p>
+          <p class="small text-muted mb-3">At each circle, follow the bend: ↑ ↓ ← → / W A S D, or flick anywhere on the screen in the bend direction.</p>
           <p class="small text-muted mb-1">Difficulty: <strong id="diffLabel" class="text-warning-emphasis">—</strong>
             　Melody turns: <span id="noteCountLabel">—</span></p>
           <button id="btnChangeFileReady" type="button"
@@ -845,6 +845,16 @@
                 <div class="mb-3">
                   <label class="form-label d-flex justify-content-between">Line speed <span id="pathSpeedVal">1.0×</span></label>
                   <input type="range" class="form-range" id="pathSpeed" min="0.5" max="5" step="0.1" value="1">
+                </div>
+
+                <div class="mb-3">
+                  <label class="form-label d-flex justify-content-between">
+                    Judgment offset <span id="judgeOffsetVal">0ms</span>
+                  </label>
+                  <input type="range" class="form-range" id="judgeOffset" min="-200" max="200" step="5" value="0">
+                  <div class="small text-muted mt-1">
+                    Adjust + if the sound is late, - if it is early.
+                  </div>
                 </div>
 
                 <div class="mb-3">

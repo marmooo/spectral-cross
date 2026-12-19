@@ -572,7 +572,7 @@
         <canvas id="noteCanvas"     class="gameLayer"></canvas>
         <canvas id="particleCanvas" class="gameLayer"></canvas>
         <canvas id="uiCanvas"       class="gameLayer"></canvas>
-        <canvas id="actionCanvas"  class="gameLayer" aria-label="Spectral Cross。丸印の曲がり角で、矢印キー・WASD、または画面上の方向パッドを操作します。"></canvas>
+        <canvas id="actionCanvas"  class="gameLayer" aria-label="Spectral Cross。丸印の曲がり角で、矢印キー・WASD、または画面を曲がる方向にフリックして操作します。"></canvas>
 
         <!-- HUD stack: pause button, track attribution, score. Laid out together as a
              CSS Grid (see #hudStack) so they never overlap and the narrow/wide reflow
@@ -671,7 +671,7 @@
               <p id="startHintInitial1" class="text-muted small mb-1">音楽が数秒先まで続く一本のルートになります</p>
               <p id="startHintInitial2" class="text-muted small">丸印が曲がり角です。道の向きを見て方向を選びましょう。</p>
               <div id="gameLegend" class="small text-muted">
-                <div>↑ ↓ ← → または W A S D、画面下の方向パッドをタップして操作します。</div>
+                <div>↑ ↓ ← → または W A S D、または画面を曲がる方向にフリックして操作します。</div>
                 <div>ミスした区間は赤く表示されます。最後に、あなたが導いた旋律の軌跡を確認できます。</div>
               </div>
             </div>
@@ -743,7 +743,7 @@
           <div class="d-flex gap-1 flex-wrap justify-content-center mb-1">
             <span id="keyHintReady" class="d-inline-flex gap-1 flex-wrap justify-content-center"></span>
           </div>
-          <p class="small text-muted mb-3">丸印で道の向きを入力します。矢印キー / WASD、または画面下の方向パッドをタップしてください。</p>
+          <p class="small text-muted mb-3">丸印で道の向きを入力します。矢印キー / WASD、または画面を曲がる方向にフリックしてください。</p>
           <p class="small text-muted mb-1">難易度: <strong id="diffLabel" class="text-warning-emphasis">—</strong>
             　曲がり角: <span id="noteCountLabel">—</span></p>
           <button id="btnChangeFileReady" type="button"
@@ -845,6 +845,16 @@
                 <div class="mb-3">
                   <label class="form-label d-flex justify-content-between">線を描く速さ <span id="pathSpeedVal">1.0×</span></label>
                   <input type="range" class="form-range" id="pathSpeed" min="0.5" max="5" step="0.1" value="1">
+                </div>
+
+                <div class="mb-3">
+                  <label class="form-label d-flex justify-content-between">
+                    判定オフセット <span id="judgeOffsetVal">0ms</span>
+                  </label>
+                  <input type="range" class="form-range" id="judgeOffset" min="-200" max="200" step="5" value="0">
+                  <div class="small text-muted mt-1">
+                    音が遅ければ＋、早ければ−に調整。
+                  </div>
                 </div>
 
                 <div class="mb-3">

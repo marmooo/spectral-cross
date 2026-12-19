@@ -1,8 +1,16 @@
 const DIRECTIONS = ["UP", "RIGHT", "DOWN", "LEFT"];
-const ARROWS = ["↑", "→", "↓", "←"];
-const COLORS = ["#49f6ff", "#ff63d8", "#ffc857", "#9b83ff"];
 const DIRECTION_ANGLE = [-Math.PI / 2, 0, Math.PI / 2, Math.PI];
 const JUDGMENT_WINDOWS = { perfect: 0.040, great: 0.080, good: 0.150 };
+// Flick input keeps the standard PERFECT/GREAT windows, but the
+// release moment is tolerated symmetrically up to +-300ms
+// (2 x the GOOD window) as GOOD: the direction is only known at
+// release, so the gesture itself adds timing spread a key press
+// does not have. The tolerance is both ways, not late-only.
+export const FLICK_JUDGMENT_WINDOWS = {
+  perfect: JUDGMENT_WINDOWS.perfect,
+  great: JUDGMENT_WINDOWS.great,
+  good: JUDGMENT_WINDOWS.good * 2,
+};
 // Score calculation aligned with tip-tap-notes (rhythm-game.js #applyJudgment):
 // the maximum score is 1,000,000 regardless of chart length, split evenly
 // across all events and weighted by judgment. Rounding is applied to the
@@ -22,6 +30,16 @@ function routeJitter(event, index) {
   return ((seed / 4294967296) * 2 - 1) * (15 * Math.PI / 180);
 }
 
+// Flick input: the direction from touch-down to release, by dominant
+// axis. Returns -1 when the movement is too short to be a flick
+// (a plain tap is not an input).
+export const FLICK_MIN_DISTANCE = 24; // CSS px
+export function flickDirection(dx, dy, minDistance = FLICK_MIN_DISTANCE) {
+  if (Math.hypot(dx, dy) < minDistance) return -1;
+  if (Math.abs(dx) >= Math.abs(dy)) return dx > 0 ? 1 : 3;
+  return dy > 0 ? 2 : 0;
+}
+
 export class SpectralPath {
   #canvas;
   #ctx;
@@ -29,6 +47,8 @@ export class SpectralPath {
   #waypoints = [];
   #index = 0;
   #pendingTurn = null;
+  #flickPending = 0;
+  #flickTargets = [];
   #time = 0;
   #difficulty = "NORMAL";
   #checkpoint = 0;
@@ -134,6 +154,9 @@ export class SpectralPath {
   get misses() {
     return this.#misses;
   }
+  get lastErrorMs() {
+    return this.#feedback?.errorMs ?? null;
+  }
   get mistakes() {
     return this.#mistakes;
   }
@@ -201,7 +224,13 @@ export class SpectralPath {
       this.#checkpointSnapshot = this.#snapshot();
     }
     let event = this.#events[this.#index];
-    while (event && time > event.startTime + JUDGMENT_WINDOWS.good) {
+    // While a flick is in progress the event stays hittable until
+    // the wider flick window closes; otherwise misses land at the
+    // keyboard window as before.
+    const missDeadline = this.#flickPending > 0
+      ? FLICK_JUDGMENT_WINDOWS.good
+      : JUDGMENT_WINDOWS.good;
+    while (event && time > event.startTime + missDeadline) {
       if (this.#pendingTurn === null) {
         this.#feedback = {
           time,
@@ -223,14 +252,50 @@ export class SpectralPath {
     }
   }
 
-  choose(direction, time = this.#time, difficulty = this.#difficulty) {
+  flickStarted(time = this.#time) {
+    this.#flickPending++;
+    // Remember which bend this flick is aimed at, so a release that
+    // comes after that bend's tolerance closes is discarded instead
+    // of being judged against the next bend.
+    this.#flickTargets.push(this.#events[this.#index]?.startTime ?? null);
+  }
+
+  flickEnded() {
+    this.#flickPending = Math.max(0, this.#flickPending - 1);
+  }
+
+  flickCancelled() {
+    this.flickEnded();
+    this.#flickTargets.shift();
+  }
+
+  // The flick ended without an input (tap / too short): drop its
+  // recorded target so the next flick is not judged against it.
+  flickDropped() {
+    this.#flickTargets.shift();
+  }
+
+  chooseFlick(direction, time, difficulty = this.#difficulty) {
+    const target = this.#flickTargets.shift() ?? null;
+    if (target !== null && time > target + FLICK_JUDGMENT_WINDOWS.good) {
+      return false; // aimed at an earlier bend, released too late: discard
+    }
+    return this.choose(direction, time, difficulty, FLICK_JUDGMENT_WINDOWS);
+  }
+
+  choose(
+    direction,
+    time = this.#time,
+    difficulty = this.#difficulty,
+    windows = JUDGMENT_WINDOWS,
+  ) {
     this.#time = time;
     if (this.#pendingTurn !== null) return false;
     const event = this.#events[this.#index];
     if (!event) return false;
     const error = time - event.startTime;
-    if (error < -JUDGMENT_WINDOWS.good) return false;
-    if (error > JUDGMENT_WINDOWS.good) {
+    if (error < -windows.good) return false;
+    if (error > windows.good) {
       this.#feedback = {
         time,
         success: false,
@@ -247,15 +312,16 @@ export class SpectralPath {
     const absoluteError = Math.abs(error);
     const grade = wrong
       ? "miss"
-      : absoluteError <= JUDGMENT_WINDOWS.perfect
+      : absoluteError <= windows.perfect
       ? "perfect"
-      : absoluteError <= JUDGMENT_WINDOWS.great
+      : absoluteError <= windows.great
       ? "great"
       : "good";
     this.#feedback = {
       time,
       success: grade !== "miss",
       grade,
+      errorMs: Math.round(error * 1000),
       startTime: event.startTime,
       endTime: this.#events[this.#index + 1]?.startTime ??
         event.startTime + 0.6,
@@ -281,32 +347,6 @@ export class SpectralPath {
       this.#index++;
     }
     return true;
-  }
-
-  pointerDown(clientX, clientY) {
-    const rect = this.#canvas.getBoundingClientRect();
-    const x = (clientX - rect.left) * this.#canvas.width / rect.width;
-    const y = (clientY - rect.top) * this.#canvas.height / rect.height;
-    const dpr = Math.min(
-      this.#canvas.width / rect.width,
-      this.#canvas.height / rect.height,
-    );
-    const cx = this.#canvas.width / 2;
-    const size = 24 * dpr;
-    const cy = this.#canvas.height - 85 * dpr;
-    const buttons = [
-      [0, cx, cy - 52 * dpr],
-      [1, cx + 54 * dpr, cy],
-      [2, cx, cy + 52 * dpr],
-      [3, cx - 54 * dpr, cy],
-    ];
-    for (const [direction, bx, by] of buttons) {
-      if (Math.abs(x - bx) <= size && Math.abs(y - by) <= size) {
-        this.choose(direction);
-        return true;
-      }
-    }
-    return false;
   }
 
   // `difficulty` is passed through for API symmetry, but does not change route rendering.
@@ -573,6 +613,22 @@ export class SpectralPath {
     c.fillStyle = "#f4ffff";
     c.fill();
 
+    // Timing error of the last input, large enough to read at a
+    // glance: + is late, - is early. Helps set the judge offset.
+    if (
+      feedbackAge >= 0 && feedbackAge < 0.6 &&
+      this.#feedback.errorMs !== undefined
+    ) {
+      const ms = this.#feedback.errorMs;
+      c.font = `bold ${28 * dpr}px sans-serif`;
+      c.textAlign = "center";
+      c.textBaseline = "bottom";
+      c.fillStyle = this.#gradeColor(this.#feedback.grade);
+      c.globalAlpha = 1 - feedbackAge / 0.6;
+      c.fillText(`${ms >= 0 ? "+" : ""}${ms}ms`, cx, playerY - 16 * dpr);
+      c.globalAlpha = 1;
+    }
+
     let mistakeIndex = this.#lowerBoundMistake(time - pastSeconds);
     for (
       ;
@@ -601,7 +657,6 @@ export class SpectralPath {
       c.stroke();
       c.globalAlpha = 1;
     }
-    this.#drawPad(c, cx, h, dpr);
   }
 
   renderSummary(canvas, lineSpeed = this.#pathSpeed, trackInfo = {}) {
@@ -960,31 +1015,6 @@ export class SpectralPath {
       finish.x + (finishLabelRight ? -16 : 16),
       finish.y - 15,
     );
-  }
-
-  #drawPad(c, cx, h, dpr) {
-    const cy = h - 92 * dpr;
-    const buttons = [[0, cx, cy - 48 * dpr], [1, cx + 52 * dpr, cy], [
-      2,
-      cx,
-      cy + 48 * dpr,
-    ], [3, cx - 52 * dpr, cy]];
-    for (const [dir, x, y] of buttons) {
-      c.beginPath();
-      c.roundRect(x - 22 * dpr, y - 22 * dpr, 44 * dpr, 44 * dpr, 10 * dpr);
-      c.fillStyle = "rgba(12,24,48,0.88)";
-      c.fill();
-      c.strokeStyle = COLORS[dir];
-      c.globalAlpha = 0.64;
-      c.lineWidth = 1.5 * dpr;
-      c.stroke();
-      c.globalAlpha = 1;
-      c.font = `bold ${23 * dpr}px system-ui`;
-      c.textAlign = "center";
-      c.textBaseline = "middle";
-      c.fillStyle = "#e9fcff";
-      c.fillText(ARROWS[dir], x, y + dpr);
-    }
   }
 
   #gradeColor(grade) {

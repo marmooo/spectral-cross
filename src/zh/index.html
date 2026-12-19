@@ -572,7 +572,7 @@
         <canvas id="noteCanvas"     class="gameLayer"></canvas>
         <canvas id="particleCanvas" class="gameLayer"></canvas>
         <canvas id="uiCanvas"       class="gameLayer"></canvas>
-        <canvas id="actionCanvas"  class="gameLayer" aria-label="Spectral Cross。在圆点标记的弯道处，使用方向键、WASD或点击屏幕方向按钮。"></canvas>
+        <canvas id="actionCanvas"  class="gameLayer" aria-label="Spectral Cross。在圆点标记的弯道处，使用方向键、WASD，或向弯道方向滑动屏幕。"></canvas>
 
         <!-- HUD stack: pause button, track attribution, score. Laid out together as a
              CSS Grid (see #hudStack) so they never overlap and the narrow/wide reflow
@@ -671,7 +671,7 @@
               <p id="startHintInitial1" class="text-muted small mb-1">音乐会变成一条提前数秒绘制的连续路线</p>
               <p id="startHintInitial2" class="text-muted small">圆点标记弯道。观察路线的走向并选择方向。</p>
               <div id="gameLegend" class="small text-muted">
-                <div>使用 ↑ ↓ ← → 或 W A S D，也可以点击屏幕下方对应的方向按钮。</div>
+                <div>使用 ↑ ↓ ← → 或 W A S D，也可以在屏幕上向弯道方向滑动。</div>
                 <div>失误路段会变成红色。最后，看看你引领旋律走过的轨迹。</div>
               </div>
             </div>
@@ -743,7 +743,7 @@
           <div class="d-flex gap-1 flex-wrap justify-content-center mb-1">
             <span id="keyHintReady" class="d-inline-flex gap-1 flex-wrap justify-content-center"></span>
           </div>
-          <p class="small text-muted mb-3">在圆点处根据路线弯曲方向输入：方向键 / WASD，或点击屏幕下方的方向按钮。</p>
+          <p class="small text-muted mb-3">在圆点处根据路线弯曲方向输入：方向键 / WASD，或在屏幕上向弯道方向滑动。</p>
           <p class="small text-muted mb-1">难度：<strong id="diffLabel" class="text-warning-emphasis">—</strong>
             　转弯数：<span id="noteCountLabel">—</span></p>
           <button id="btnChangeFileReady" type="button"
@@ -845,6 +845,16 @@
                 <div class="mb-3">
                   <label class="form-label d-flex justify-content-between">绘线路径速度 <span id="pathSpeedVal">1.0×</span></label>
                   <input type="range" class="form-range" id="pathSpeed" min="0.5" max="5" step="0.1" value="1">
+                </div>
+
+                <div class="mb-3">
+                  <label class="form-label d-flex justify-content-between">
+                    判定偏移 <span id="judgeOffsetVal">0ms</span>
+                  </label>
+                  <input type="range" class="form-range" id="judgeOffset" min="-200" max="200" step="5" value="0">
+                  <div class="small text-muted mt-1">
+                    声音偏晚时调 +，偏早时调 -。
+                  </div>
                 </div>
 
                 <div class="mb-3">

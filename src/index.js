@@ -21,6 +21,7 @@ import { MidiLibrary } from "https://marmooo.github.io/free-midi/midi-library.js
 import { installIOSTouchGuards } from "/spectral-cross/ios-touch-guards.js";
 import {
   directionForKey,
+  flickDirection,
   SpectralPath,
 } from "/spectral-cross/spectral-path.js";
 import {
@@ -236,6 +237,10 @@ function rgbToHex(rgbStr) {
 let config = loadConfig();
 if (!DIFFICULTIES[config.difficulty]) config.difficulty = "NORMAL";
 config.pathSpeed = Math.min(5, Math.max(0.5, Number(config.pathSpeed) || 1));
+config.judgeOffset = Math.min(
+  200,
+  Math.max(-200, parseInt(config.judgeOffset, 10) || 0),
+);
 for (
   const key of [
     "perfectPathColor",
@@ -1341,6 +1346,10 @@ function readSettingsUI() {
     ...config,
     difficulty: gv("difficulty") || "NORMAL",
     pathSpeed: Math.min(5, Math.max(0.5, Number(gv("pathSpeed")) || 1)),
+    judgeOffset: Math.min(
+      200,
+      Math.max(-200, parseInt(gv("judgeOffset"), 10) || 0),
+    ),
     perfectPathColor: gv("perfectPathColor") || DEFAULT_CONFIG.perfectPathColor,
     greatPathColor: gv("greatPathColor") || DEFAULT_CONFIG.greatPathColor,
     goodPathColor: gv("goodPathColor") || DEFAULT_CONFIG.goodPathColor,
@@ -1378,6 +1387,8 @@ function openSettings() {
   sv("difficulty", config.difficulty ?? "NORMAL");
   sv("pathSpeed", config.pathSpeed ?? 1);
   st("pathSpeedVal", `${Number(config.pathSpeed ?? 1).toFixed(1)}×`);
+  sv("judgeOffset", config.judgeOffset ?? 0);
+  st("judgeOffsetVal", `${config.judgeOffset ?? 0}ms`);
   sv("maxPixelRatio", config.maxPixelRatio ?? 1);
   st("maxPixelRatioVal", config.maxPixelRatio ?? 1);
   {
@@ -1554,6 +1565,10 @@ document.getElementById("btnResetLaneLineColor")?.addEventListener(
   });
 });
 
+document.getElementById("judgeOffset")?.addEventListener("input", (e) => {
+  const el = document.getElementById("judgeOffsetVal");
+  if (el) el.textContent = `${e.target.value}ms`;
+});
 document.getElementById("maxPixelRatio")?.addEventListener("input", (e) => {
   const el = document.getElementById("maxPixelRatioVal");
   if (el) el.textContent = e.target.value;
@@ -1643,6 +1658,12 @@ document.getElementById("lang").onchange = changeLang;
 // Keyboard input（MIDI/音声共通）
 // ---------------------------------------------------------------------------
 
+// Input time for judgment: game time plus the user's judge offset
+// (ms; positive when the sound/input runs late), as in tip-tap-notes.
+function judgeTime() {
+  return currentGameTime() + (config.judgeOffset ?? 0) / 1000;
+}
+
 const pressedKeys = new Set();
 document.addEventListener("keydown", (e) => {
   if (
@@ -1669,7 +1690,7 @@ document.addEventListener("keydown", (e) => {
     if (direction >= 0) {
       e.preventDefault();
       if (!isPaused && !userInitiatedMidiPause) {
-        pathGame.choose(direction, currentGameTime(), config.difficulty);
+        pathGame.choose(direction, judgeTime(), config.difficulty);
       }
     }
     return;
@@ -1744,10 +1765,51 @@ function bindPointerEvents(canvas) {
   });
 }
 bindPointerEvents(uiCanvas);
+// Flick input: judged the moment the finger has moved far enough
+// for the direction to be known (like a key press), not at
+// release -- release timing spreads too much to hit PERFECT.
+// A slow drag that never crosses the threshold is judged at
+// release instead.
+const flickStarts = new Map();
 actionCanvas.addEventListener("pointerdown", (e) => {
   if (gamePhase !== "playing" || isPaused) return;
   e.preventDefault();
-  pathGame.pointerDown(e.clientX, e.clientY);
+  flickStarts.set(e.pointerId, { x: e.clientX, y: e.clientY, judged: false });
+  pathGame.flickStarted(judgeTime());
+});
+actionCanvas.addEventListener("pointermove", (e) => {
+  const start = flickStarts.get(e.pointerId);
+  if (!start || start.judged) return;
+  if (gamePhase !== "playing" || isPaused) return;
+  const direction = flickDirection(e.clientX - start.x, e.clientY - start.y);
+  if (direction >= 0) {
+    start.judged = true;
+    pathGame.chooseFlick(direction, judgeTime(), config.difficulty);
+  }
+});
+actionCanvas.addEventListener("pointerup", (e) => {
+  const start = flickStarts.get(e.pointerId);
+  flickStarts.delete(e.pointerId);
+  if (!start) return;
+  if (start.judged) {
+    pathGame.flickEnded();
+    return;
+  }
+  if (gamePhase !== "playing" || isPaused) {
+    pathGame.flickCancelled();
+    return;
+  }
+  e.preventDefault();
+  const direction = flickDirection(e.clientX - start.x, e.clientY - start.y);
+  pathGame.flickEnded();
+  if (direction >= 0) {
+    pathGame.chooseFlick(direction, judgeTime(), config.difficulty);
+  } else {
+    pathGame.flickDropped();
+  }
+});
+actionCanvas.addEventListener("pointercancel", (e) => {
+  if (flickStarts.delete(e.pointerId)) pathGame.flickCancelled();
 });
 
 // ---------------------------------------------------------------------------
