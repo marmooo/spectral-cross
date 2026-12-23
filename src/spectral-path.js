@@ -773,16 +773,37 @@ export class SpectralPath {
       C: "#ff9a64",
       D: "#ff5b61",
     }[grade];
+    // Accuracy ring around the grade letter, as in Spectral Trace.
+    const rankX = 1100;
+    const rankY = 88;
+    const rankR = 46;
+    c.beginPath();
+    c.arc(rankX, rankY, rankR, 0, Math.PI * 2);
+    c.strokeStyle = "rgba(148, 181, 214, 0.25)";
+    c.lineWidth = 6;
+    c.stroke();
+    c.beginPath();
+    c.arc(
+      rankX,
+      rankY,
+      rankR,
+      -Math.PI / 2,
+      -Math.PI / 2 + Math.PI * 2 * Math.min(1, this.accuracy / 100),
+    );
+    c.strokeStyle = gradeColor;
+    c.lineWidth = 6;
+    c.lineCap = "round";
+    c.shadowColor = gradeColor;
+    c.shadowBlur = 14;
+    c.stroke();
+    c.shadowBlur = 0;
     c.textAlign = "center";
-    c.textBaseline = "top";
-    c.font = "700 16px system-ui, sans-serif";
-    c.fillStyle = "#a8c1dd";
-    c.fillText("RANK", 1100, 34);
-    c.font = "900 76px system-ui, sans-serif";
+    c.textBaseline = "middle";
+    c.font = "900 58px system-ui, sans-serif";
     c.fillStyle = gradeColor;
     c.shadowColor = gradeColor;
-    c.shadowBlur = 20;
-    c.fillText(grade, 1100, 54);
+    c.shadowBlur = 18;
+    c.fillText(grade, rankX, rankY + 2);
     c.shadowBlur = 0;
     c.beginPath();
     c.roundRect(850, 46, 190, 34, 17);
