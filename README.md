@@ -5,6 +5,8 @@ melody by inputting the correct directions at every turn. Charts are generated
 automatically just by loading music files. Supports MIDI and SoundFonts
 (SF2/SF3).
 
+- [フリーゲーム夢現](https://freegame-mugen.jp/browser/game_16998.html)
+
 ## Build
 
 ```
