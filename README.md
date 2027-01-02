@@ -6,6 +6,7 @@ automatically just by loading music files. Supports MIDI and SoundFonts
 (SF2/SF3).
 
 - [フリーゲーム夢現](https://freegame-mugen.jp/browser/game_16998.html)
+- [itch.io](https://marmooo-games.itch.io/spectral-cross)
 
 ## Screenshots
 
