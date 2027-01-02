@@ -252,9 +252,18 @@ export function buildPrimaryMelody(notes, sourceMode, difficulty) {
     // lead parts cannot, so a turn appears whenever music is playing.
     const anyParts = collapseOnsets(notes, true);
     const sounding = soundingIntervals(notes);
-    melody = winner.length
-      ? fillMelodyGaps(winner, allParts, anyParts, sounding)
-      : fillMelodyGaps(allParts, allParts, anyParts, sounding);
+    if (winner.length) {
+      melody = fillMelodyGaps(winner, allParts, anyParts, sounding);
+    } else if (allParts.length) {
+      melody = fillMelodyGaps(allParts, allParts, anyParts, sounding);
+    } else {
+      // No lead-range notes at all (a bass-and-drums backing track):
+      // build the chart from every sounding onset instead of
+      // producing an empty chart. Notes are marked fill so the
+      // press thinning keeps their low pitches.
+      const anyFill = anyParts.map((note) => ({ ...note, fill: true }));
+      melody = fillMelodyGaps(anyFill, anyFill, anyParts, sounding);
+    }
   } else {
     const detectedOnsets = collapseOnsets(notes);
     // Audio charts can have large gaps when the onset detector misses quieter
