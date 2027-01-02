@@ -196,8 +196,10 @@ function transform(content) {
 
   // itch.io serves static files without COOP/COEP headers. The early service
   // worker rewrites same-origin responses so Midy's threaded WASM can run.
-  if (/<!DOCTYPE\s+html|<html[\s>]/i.test(s) &&
-      !s.includes("spectral-cross-coi-reloaded")) {
+  if (
+    /<!DOCTYPE\s+html|<html[\s>]/i.test(s) &&
+    !s.includes("spectral-cross-coi-reloaded")
+  ) {
     const isolationScript = [
       "<!-- Early Service Worker registration for COOP/COEP -->",
       "<script>",
@@ -228,6 +230,51 @@ function transform(content) {
       s = s.replace(
         /<head([^>]*)>/i,
         (head) => head + String.fromCharCode(10) + isolationScript,
+      );
+    }
+  }
+
+  // itch.io の全画面起動では埋め込み幅（640px）がレイアウト幅になり、
+  // 縦持ちスマホでは全体が縮小表示されて文字が小さくなる。
+  // レイアウト幅が端末幅より大きいときだけ、ルート文字サイズを
+  // その倍率分だけ大きくして物理サイズを戻す。
+  if (
+    /<!DOCTYPE\s+html|<html[\s>]/i.test(s) &&
+    !s.includes("itch-portrait-fit")
+  ) {
+    const fitScript = [
+      "<!-- itch-portrait-fit -->",
+      "<script>",
+      "  (function () {",
+      '    if (!globalThis.matchMedia("(pointer: coarse)").matches) return;',
+      "    function fit() {",
+      "      const portrait = globalThis.innerHeight >= globalThis.innerWidth;",
+      "      const deviceW = portrait",
+      "        ? Math.min(screen.width, screen.height)",
+      "        : Math.max(screen.width, screen.height);",
+      "      const scale = deviceW > 0 ? globalThis.innerWidth / deviceW : 1;",
+      "      document.documentElement.style.fontSize = scale > 1.05",
+      '        ? 16 * scale + "px"',
+      '        : "";',
+      "    }",
+      "    fit();",
+      '    globalThis.addEventListener("resize", fit);',
+      '    globalThis.addEventListener("orientationchange", fit);',
+      "  })();",
+      "</script>",
+    ].join(String.fromCharCode(10));
+    const themeScript = s.match(
+      /(<script>\s*\(function\(\)\s*\{[\s\S]*?data-bs-theme[\s\S]*?\}\)\(\);\s*<\/script>)/,
+    );
+    if (themeScript) {
+      s = s.replace(
+        themeScript[0],
+        themeScript[0] + String.fromCharCode(10) + fitScript,
+      );
+    } else {
+      s = s.replace(
+        /<head([^>]*)>/i,
+        (head) => head + String.fromCharCode(10) + fitScript,
       );
     }
   }
